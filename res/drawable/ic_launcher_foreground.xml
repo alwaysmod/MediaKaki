@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The widget: its disc overhanging a card with a play button. -->
+    <path android:fillColor="#FF2B3550"
+        android:pathData="M49,42h22a7,7 0,0 1,7 7v10a7,7 0,0 1,-7 7h-22a7,7 0,0 1,-7 -7v-10a7,7 0,0 1,7 -7z" />
+    <path android:pathData="M43,37a17,17 0,1 1,-0.01 0z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="26" android:startY="37"
+                android:endX="60" android:endY="71"
+                android:startColor="#FF22D3EE" android:endColor="#FF8B5CF6" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FF0A0E16" android:pathData="M43,49.4a4.6,4.6 0,1 1,-0.01 0z" />
+    <path android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineJoin="round" android:pathData="M65.4,48.5v11l9.1,-5.5z" />
+</vector>

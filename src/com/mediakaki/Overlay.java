@@ -1,0 +1,780 @@
+package com.mediakaki;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
+import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewOutlineProvider;
+import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.Arrays;
+import java.util.Locale;
+
+/**
+ * The floating player. A card the size of the Tesla's media player, with the cover as a disc that
+ * hangs slightly outside it. Drag to move, drag the bottom right corner to resize,
+ * tap the disc, the title or the source to open its app.
+ */
+final class Overlay {
+    /** The controls the widget drives. */
+    interface Host {
+        void toggle();
+        void skip(int step);
+        void openApp();
+        void close();
+    }
+
+    /** What the widget shows. */
+    static final class Track {
+        String source = "", title = "", artist = "";
+        Drawable icon;
+        Bitmap art;
+        boolean playing;
+        boolean placeholder;  // A station's logo and name, while the song is not yet known.
+        long position, duration;  // Milliseconds; no progress bar when duration is 0.
+    }
+
+    // The layout is drawn at this height and scaled; all sizes below are in dp of that drawing.
+    private static final float PAD = 28;  // Room round the disc for its shadow.
+    private static final int HEIGHT = 314;
+    private static final float CARD_LEFT = 12.4f, CARD_EDGE = 15;  // The disc's overhang.
+    private static final float DISC = 258;
+    private static final float NARROWEST = 2.5f, WIDEST = 3.6f, DEFAULT_SHAPE = 737f / 254;
+
+    // On the Screenmate's 1920x1200 split screen the card lands on the Tesla's media player:
+    // 704x184 at (1198, 898). The window is that plus the disc's overhang and shadow.
+    private static final int CAR_X = 1165, CAR_Y = 863, CAR_WIDTH = 737, CAR_HEIGHT = 254;
+
+    private static final float DRAG_ALPHA = .5f;
+
+    // Animation
+    private static final int OPEN_MS = 820, CLOSE_MS = 700, TINT_MS = 600;
+    // The window ends PAD left of the disc, so a rolling cover shrinks enough to stay inside it.
+    private static final float ROLL = 100, ROLLED_SCALE = .4f, PAUSED_SCALE = .95f;
+
+    private final Context service;
+    private final Host host;
+
+    private float presence;  // 0 is gone, 1 is fully open.
+    private ValueAnimator opening, tinting;
+    private boolean closing;
+    private FrameLayout card, record, turn, flipper;
+    private View shadow, words;
+    private Disc leaving;
+    private LayerDrawable backdrop;
+    private LinearLayout pill;
+    private GradientDrawable playFace;
+    private int[] tint, goal;
+    private Track shown;  // What the widget last got.
+    private boolean wordsLeaving, flipping;
+    private long rollEnds;
+    private int step;  // Which way the last skip on the widget went, and when.
+    private long stepAt;
+
+    private Context context;
+    private WindowManager windows;
+    private Frame frame;
+    private WindowManager.LayoutParams params;
+    private Ui ui;
+    private Disc disc;
+    private ImageView sourceIcon;
+    private TextView source, elapsed, total;
+    private Ui.Marquee title, artist;
+    private View timing;
+    private Ui.Progress progress;
+    private ImageButton play;
+
+    Overlay(Context service, Host host) {
+        this.service = service;
+        this.host = host;
+    }
+
+    boolean isShown() {
+        return frame != null && !closing;
+    }
+
+    /** Closes the card into the disc, which spins and shrinks away. */
+    void hide() {
+        if (frame == null || closing) return;
+        closing = true;
+        animatePresence(0, CLOSE_MS);
+    }
+
+    /** Without the animation, for when the service stops. */
+    void hideNow() {
+        if (frame == null) return;
+        if (opening != null) {
+            opening.removeAllListeners();
+            opening.cancel();
+        }
+        if (tinting != null) tinting.cancel();
+        endSwap();
+        words.animate().cancel();
+        disc.stop();
+        windows.removeView(frame);
+        frame = null;
+        closing = false;
+    }
+
+    private void animatePresence(float to, int ms) {
+        if (opening != null) {
+            opening.removeAllListeners();
+            opening.cancel();
+        }
+        opening = ValueAnimator.ofFloat(presence, to);
+        opening.setDuration(Math.round(ms * Math.abs(to - presence)));
+        opening.setInterpolator(new LinearInterpolator());
+        opening.addUpdateListener(a -> setPresence((float) a.getAnimatedValue()));
+        if (to == 0) {
+            opening.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    hideNow();
+                }
+            });
+        }
+        opening.start();
+    }
+
+    /** The disc spins up to size first, then the card opens out from behind it. */
+    private void setPresence(float value) {
+        presence = value;
+        float ms = value * OPEN_MS;
+        float rolled = easeOut(ms / 560), open = easeOut((ms - 300) / 520);
+        // Clockwise, as when playing, both coming and going: so add up the movement either way.
+        float moved = Math.abs(rolled - record.getScaleX());
+        turn.setRotation((turn.getRotation() + 260 * moved) % 360);
+        // Scaled about its own centre: moving it sideways would cut it off at the window's edge.
+        record.setScaleX(rolled);
+        record.setScaleY(rolled);
+        record.setAlpha(rolled);
+        card.setAlpha(open);
+        card.setTag(open);
+        card.invalidateOutline();
+    }
+
+    private static float easeOut(float t) {
+        float left = 1 - Math.max(0, Math.min(1, t));
+        return 1 - left * left * left;
+    }
+
+    void show() {
+        if (frame != null) {
+            if (closing) {  // Wanted again while on its way out.
+                closing = false;
+                animatePresence(1, OPEN_MS);
+            }
+            return;
+        }
+        shown = null;
+        tint = goal = null;
+        wordsLeaving = false;
+        presence = 0;
+        context = service;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Display display = service.getSystemService(DisplayManager.class)
+                    .getDisplay(Display.DEFAULT_DISPLAY);
+            context = service.createDisplayContext(display)
+                    .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        }
+        windows = context.getSystemService(WindowManager.class);
+        ui = new Ui(context);
+        frame = new Frame(context);
+        frame.addView(build());
+
+        DisplayMetrics screen = screen();
+        SharedPreferences p = Settings.of(service);
+        int width = p.getInt("width", car(screen) ? CAR_WIDTH : defaultWidth(screen));
+        int height = p.getInt("height",
+                car(screen) ? CAR_HEIGHT : Math.round(width / DEFAULT_SHAPE));
+        params = new WindowManager.LayoutParams(width, height,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.x = p.getInt("x", car(screen) ? CAR_X : ui.dp(16));
+        params.y = p.getInt("y", car(screen) ? CAR_Y : screen.heightPixels - height - ui.dp(64));
+        if (Build.VERSION.SDK_INT >= 28) {
+            params.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        keepOnScreen();
+        setPresence(0);
+        windows.addView(frame, params);
+        animatePresence(1, OPEN_MS);
+    }
+
+    private static boolean car(DisplayMetrics screen) {
+        return screen.widthPixels == 1920 && screen.heightPixels == 1200;
+    }
+
+    private int defaultWidth(DisplayMetrics screen) {
+        return Math.max(ui.dp(320), Math.min(ui.dp(804), Math.round(screen.widthPixels * .6f)));
+    }
+
+    private DisplayMetrics screen() {
+        DisplayMetrics m = new DisplayMetrics();
+        windows.getDefaultDisplay().getRealMetrics(m);
+        return m;
+    }
+
+    /** Also after the screen rotates. */
+    void keepOnScreen() {
+        if (params == null) return;
+        DisplayMetrics screen = screen();
+        params.width = Math.min(params.width, screen.widthPixels);
+        params.x = Math.max(0, Math.min(params.x, screen.widthPixels - params.width));
+        params.y = Math.max(0, Math.min(params.y, screen.heightPixels - params.height));
+        if (frame != null && frame.isAttachedToWindow()) windows.updateViewLayout(frame, params);
+    }
+
+    /** Back over the Tesla's player, at its size. */
+    private void snapBack() {
+        SharedPreferences.Editor edit = Settings.of(service).edit();
+        Settings.forgetPosition(edit);
+        edit.apply();
+        DisplayMetrics screen = screen();
+        boolean car = car(screen);
+        params.width = car ? CAR_WIDTH : defaultWidth(screen);
+        params.height = car ? CAR_HEIGHT : Math.round(params.width / DEFAULT_SHAPE);
+        params.x = car ? CAR_X : ui.dp(16);
+        params.y = car ? CAR_Y : screen.heightPixels - params.height - ui.dp(64);
+        keepOnScreen();
+    }
+
+    private void remember() {
+        Settings.of(service).edit().putInt("x", params.x).putInt("y", params.y)
+                .putInt("width", params.width).putInt("height", params.height).apply();
+    }
+
+    // Layout
+
+    private View build() {
+        FrameLayout root = new FrameLayout(context);
+        root.setClipChildren(false);
+
+        card = new FrameLayout(context);
+        backdrop = (LayerDrawable) ui.backdrop(360);
+        card.setBackground(backdrop);  // Opaque, so nothing underneath shows through.
+        card.setForeground(ui.box(Color.TRANSPARENT, 0x1FFFFFFF, 18));
+        card.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                Object open = view.getTag();  // How much of the card is out.
+                float part = open == null ? 1 : (float) open;
+                outline.setRoundRect(0, 0, Math.round(view.getWidth() * part), view.getHeight(),
+                        ui.dp(18));
+            }
+        });
+        card.setClipToOutline(true);
+        card.addView(body(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        card.addView(corner(), new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP,
+                Gravity.TOP | Gravity.RIGHT));
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH);
+        at.setMargins(ui.dp(PAD + CARD_LEFT), ui.dp(PAD + CARD_EDGE), 0, ui.dp(PAD + CARD_EDGE));
+        root.addView(card, at);
+
+        // Showing and hiding scale the whole record; pausing scales the shadow and the disc's
+        // holder; a track change moves the disc inside that.
+        record = new FrameLayout(context);
+        record.setClipChildren(false);
+        root.addView(record,
+                new FrameLayout.LayoutParams(ui.dp(DISC + 2 * PAD), ui.dp(DISC + 2 * PAD)));
+        shadow = new Shadow(context);
+        record.addView(shadow, Ui.MATCH, Ui.MATCH);
+        turn = new FrameLayout(context);
+        turn.setClipChildren(false);
+        flipper = new FrameLayout(context);
+        flipper.setClipChildren(false);
+        disc = new Disc(context);
+        disc.setOnClickListener(v -> {
+            press(flipper, 0);
+            host.openApp();
+        });
+        flipper.addView(disc, Ui.MATCH, Ui.MATCH);
+        turn.addView(flipper, Ui.MATCH, Ui.MATCH);
+        FrameLayout.LayoutParams spot = new FrameLayout.LayoutParams(ui.dp(DISC), ui.dp(DISC));
+        spot.setMargins(ui.dp(PAD), ui.dp(PAD), 0, 0);
+        record.addView(turn, spot);
+        return root;
+    }
+
+    private View body() {
+        LinearLayout body = ui.column();
+        // The left padding leaves room for the disc.
+        body.setPadding(ui.dp(267), 0, ui.dp(22), ui.dp(12));
+
+        pill = ui.row();
+        pill.setBackground(ui.box(0x1F22D3EE, 0x5222D3EE, 99));
+        pill.setPadding(ui.dp(4), ui.dp(4), ui.dp(13), ui.dp(4));
+        sourceIcon = new ImageView(context);
+        pill.addView(sourceIcon, Ui.size(ui.dp(22), ui.dp(22)));
+        source = ui.text(ui.heavy, 13, Ui.INK);
+        source.setAllCaps(true);
+        source.setLetterSpacing(.14f);
+        source.setMaxWidth(ui.dp(360));
+        pill.addView(source, ui.margins(Ui.size(Ui.WRAP, Ui.WRAP), 8, 0, 0, 0));
+        // The space above and below the pill also takes the tap: the pill alone is too small.
+        FrameLayout open = new FrameLayout(context);
+        open.setPadding(0, ui.dp(12), 0, ui.dp(16));
+        open.addView(pill, new FrameLayout.LayoutParams(Ui.WRAP, ui.dp(30)));
+        open.setOnClickListener(v -> {
+            press(pill, 0);
+            host.openApp();
+        });
+        body.addView(open, Ui.size(Ui.WRAP, Ui.WRAP));
+
+        LinearLayout text = ui.column();
+        title = new Ui.Marquee(context, ui.display, 32, Ui.INK);
+        text.addView(title, Ui.size(Ui.MATCH, Ui.WRAP));
+        artist = new Ui.Marquee(context, ui.regular, 18, Ui.ink(.62f));
+        text.addView(artist, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 3, 0, 0));
+        title.setPivotX(0);
+        artist.setPivotX(0);
+        text.setOnClickListener(v -> {
+            press(title, 0);
+            press(artist, 0);
+            host.openApp();
+        });
+        words = text;
+        body.addView(text, Ui.size(Ui.MATCH, Ui.WRAP));
+
+        body.addView(new View(context), new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
+
+        LinearLayout line = ui.row();
+        elapsed = ui.text(ui.semibold, 13, Ui.ink(.62f));
+        line.addView(elapsed);
+        progress = new Ui.Progress(context);
+        line.addView(progress, ui.margins(new LinearLayout.LayoutParams(0, ui.dp(16), 1),
+                12, 0, 12, 0));
+        total = ui.text(ui.semibold, 13, Ui.ink(.62f));
+        line.addView(total);
+        timing = line;
+        body.addView(line);
+
+        LinearLayout controls = ui.row();
+        ImageButton previous = control(R.drawable.ic_prev, "Previous", ui.glass(20));
+        previous.setOnClickListener(v -> {
+            press(previous, -1);
+            skip(-1);
+        });
+        playFace = ui.gradient(20);
+        play = control(R.drawable.ic_pause, "Play or pause", ui.ripple(playFace, 20));
+        play.setColorFilter(Ui.ON_ACCENT);
+        play.setOnClickListener(v -> {
+            press(play, 0);
+            host.toggle();
+        });
+        ImageButton next = control(R.drawable.ic_next, "Next", ui.glass(20));
+        next.setOnClickListener(v -> {
+            press(next, 1);
+            skip(1);
+        });
+        controls.addView(previous, new LinearLayout.LayoutParams(0, ui.dp(54), 165));
+        controls.addView(play, ui.margins(new LinearLayout.LayoutParams(0, ui.dp(54), 230),
+                23, 0, 23, 0));
+        controls.addView(next, new LinearLayout.LayoutParams(0, ui.dp(54), 165));
+        body.addView(controls, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 8, 0, 0));
+        return body;
+    }
+
+    private ImageButton control(int icon, String label, Drawable back) {
+        ImageButton b = ui.button(icon, label, Ui.INK, back);
+        b.setPadding(0, ui.dp(11), 0, ui.dp(11));
+        return b;
+    }
+
+    private void skip(int way) {
+        step = way;
+        stepAt = SystemClock.uptimeMillis();
+        host.skip(way);
+    }
+
+    /** The button dips and springs back; the skip icons also nudge their way. */
+    private void press(View button, int way) {
+        button.setScaleX(.92f);
+        button.setScaleY(.92f);
+        button.animate().scaleX(1).scaleY(1).setDuration(320)
+                .setInterpolator(new OvershootInterpolator(4));
+        if (way == 0) return;
+        ValueAnimator nudge = ValueAnimator.ofInt(0, -way * ui.dp(12), 0);
+        nudge.setDuration(320);
+        nudge.addUpdateListener(a -> button.setScrollX((int) a.getAnimatedValue()));
+        nudge.start();
+    }
+
+    /** Snap back and close: drawn as tall as the source pill, with a larger area to touch. */
+    private View corner() {
+        LinearLayout row = ui.row();
+        row.setPadding(0, ui.dp(3), ui.dp(16), 0);
+        ImageButton target = small(R.drawable.ic_target, "Back to the Tesla player's place");
+        target.setOnClickListener(v -> snapBack());
+        ImageButton close = small(R.drawable.ic_close, "Hide widget");
+        close.setOnClickListener(v -> host.close());
+        row.addView(target, Ui.size(ui.dp(52), ui.dp(48)));
+        row.addView(close, Ui.size(ui.dp(52), ui.dp(48)));
+        return row;
+    }
+
+    private ImageButton small(int icon, String label) {
+        GradientDrawable face = ui.box(0x0DFFFFFF, 0x17FFFFFF, 10);
+        ImageButton b = ui.button(icon, label, Ui.ink(.78f), ui.ripple(
+                new InsetDrawable(face, ui.dp(6), ui.dp(9), ui.dp(6), ui.dp(9)), 10));
+        b.setPadding(ui.dp(17), ui.dp(15), ui.dp(17), ui.dp(15));
+        return b;
+    }
+
+    // State
+
+    void update(Track track) {
+        if (!isShown()) return;
+        Track before = shown;
+        shown = track;
+        sourceIcon.setImageDrawable(track.icon);
+        source.setText(track.source.toUpperCase(Locale.getDefault()));
+        boolean newTitle = before != null && !before.title.equals(track.title);
+        // The song has been found for the station whose logo is showing.
+        boolean found = before != null && before.placeholder && !track.placeholder
+                && before.source.equals(track.source);
+        if (newTitle && !found) {
+            boolean ours = SystemClock.uptimeMillis() - stepAt < 3000;
+            roll(ours ? step : 1);
+            stepAt = 0;
+        } else if (before != null && !flipping && differs(disc.image(), track.art)) {
+            flip();  // A better picture for what is already showing.
+        }
+        if (newTitle) {
+            changeWords();
+        } else if (!wordsLeaving) {
+            title.setText(track.title);
+            artist.setText(track.artist);
+        }
+        if (!flipping) disc.setImage(track.art);  // Otherwise it changes half way round.
+        disc.setSpinning(track.playing);
+        if (before == null || before.playing != track.playing) {
+            settle(track.playing, before != null);
+        }
+        if (!flipping) recolour(track.art, before != null);
+        play.setImageResource(track.playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        setProgress(track.position, track.duration);
+    }
+
+    /** The old cover rolls away to one side as the new one rolls in from the other. */
+    private void roll(int way) {
+        endSwap();
+        rollEnds = SystemClock.uptimeMillis() + 720;
+        leaving = new Disc(context);
+        leaving.setImage(disc.image());
+        leaving.setRotation(disc.getRotation());
+        turn.addView(leaving, 0, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        Disc old = leaving;
+        old.animate().translationX(-way * ui.dp(ROLL)).rotationBy(-way * 140).alpha(0)
+                .scaleX(ROLLED_SCALE).scaleY(ROLLED_SCALE)
+                .setDuration(420).setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> turn.removeView(old));
+
+        disc.setTranslationX(way * ui.dp(ROLL));
+        disc.setScaleX(ROLLED_SCALE);
+        disc.setScaleY(ROLLED_SCALE);
+        disc.setAlpha(0);
+        disc.animate().translationX(0).scaleX(1).scaleY(1).alpha(1)
+                .setStartDelay(120).setDuration(600)
+                .setInterpolator(new PathInterpolator(.22f, 1, .36f, 1));
+    }
+
+    private static boolean differs(Bitmap a, Bitmap b) {
+        return a != null && b != null && a != b && !a.sameAs(b);
+    }
+
+    /** Turns the disc over to the new picture, once any roll has brought the old one in. */
+    private void flip() {
+        flipping = true;
+        long wait = Math.max(0, rollEnds - SystemClock.uptimeMillis());
+        flipper.animate().rotationY(90).setStartDelay(wait).setDuration(250)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    flipping = false;
+                    disc.setImage(shown.art);
+                    recolour(shown.art, true);
+                    flipper.setRotationY(-90);
+                    flipper.animate().rotationY(0).setStartDelay(0).setDuration(350)
+                            .setInterpolator(new PathInterpolator(.22f, 1, .36f, 1));
+                });
+    }
+
+    private void endSwap() {
+        flipper.animate().cancel();
+        flipper.setRotationY(0);
+        flipping = false;
+        rollEnds = 0;
+        if (leaving != null) {
+            leaving.animate().cancel();
+            turn.removeView(leaving);
+            leaving = null;
+        }
+        disc.animate().cancel();
+        disc.setTranslationX(0);
+        disc.setScaleX(1);
+        disc.setScaleY(1);
+        disc.setAlpha(1);
+    }
+
+    /** The old title and artist slide up and out, the new ones up into place. */
+    private void changeWords() {
+        wordsLeaving = true;
+        words.animate().cancel();
+        words.animate().alpha(0).translationY(-ui.dp(14)).setDuration(180).withEndAction(() -> {
+            wordsLeaving = false;
+            title.setText(shown.title);  // The newest, if it changed again meanwhile.
+            artist.setText(shown.artist);
+            words.setTranslationY(ui.dp(18));
+            words.animate().alpha(1).translationY(0).setDuration(420)
+                    .setInterpolator(new DecelerateInterpolator(2));
+        });
+    }
+
+    /** A paused disc sits a little smaller. */
+    private void settle(boolean playing, boolean animate) {
+        float scale = playing ? 1 : PAUSED_SCALE;
+        for (View v : new View[] {turn, shadow}) {
+            v.animate().cancel();
+            if (animate) {
+                v.animate().scaleX(scale).scaleY(scale).setDuration(500)
+                        .setInterpolator(new OvershootInterpolator(3));
+            } else {
+                v.setScaleX(scale);
+                v.setScaleY(scale);
+            }
+        }
+    }
+
+    /** Fades the card's light, the source's pill, the play button and the progress line to the cover. */
+    private void recolour(Bitmap art, boolean animate) {
+        int[] next = {Ui.CYAN, Ui.VIOLET};
+        if (art != null) {
+            try {
+                Bitmap readable = art.getConfig() == null
+                        || art.getConfig() == Bitmap.Config.ARGB_8888
+                        ? art : art.copy(Bitmap.Config.ARGB_8888, false);
+                Bitmap small = Bitmap.createScaledBitmap(readable, 24, 24, true);
+                int[] pixels = new int[24 * 24];
+                small.getPixels(pixels, 0, 24, 0, 0, 24, 24);
+                next = Palette.of(pixels, Ui.CYAN, Ui.VIOLET);
+            } catch (RuntimeException e) {
+                Log.w("MediaKaki", "Could not read the cover's colours", e);
+            }
+        }
+        if (Arrays.equals(next, goal)) return;
+        goal = next;
+        if (tinting != null) tinting.cancel();
+        if (!animate || tint == null) {
+            paint(next[0], next[1]);
+            return;
+        }
+        int first = tint[0], second = tint[1], toFirst = next[0], toSecond = next[1];
+        ArgbEvaluator mix = new ArgbEvaluator();
+        tinting = ValueAnimator.ofFloat(0, 1);
+        tinting.setDuration(TINT_MS);
+        tinting.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            paint((int) mix.evaluate(t, first, toFirst), (int) mix.evaluate(t, second, toSecond));
+        });
+        tinting.start();
+    }
+
+    private void paint(int first, int second) {
+        tint = new int[] {first, second};
+        glow(1, first);
+        glow(2, second);
+        pill.setBackground(ui.box(alpha(first, 0x1F), alpha(first, 0x52), 99));
+        playFace.setColors(new int[] {first, second});
+        progress.colors(first, second);
+    }
+
+    private void glow(int layer, int color) {
+        ((GradientDrawable) backdrop.getDrawable(layer))
+                .setColors(new int[] {alpha(color, 0x38), alpha(color, 0)});
+    }
+
+    private static int alpha(int color, int alpha) {
+        return color & 0x00FFFFFF | alpha << 24;
+    }
+
+    void setProgress(long position, long duration) {
+        if (frame == null) return;
+        timing.setVisibility(duration > 0 ? View.VISIBLE : View.INVISIBLE);
+        if (duration <= 0) return;
+        long at = Math.max(0, Math.min(duration, position));
+        progress.set((float) at / duration);
+        elapsed.setText(minutes(at));
+        total.setText(minutes(duration));
+    }
+
+    private static String minutes(long ms) {
+        long s = ms / 1000;
+        return s >= 3600
+                ? String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                : String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
+    }
+
+    /** The disc's drop shadow. It stays still while the disc turns, so it always falls downwards. */
+    private final class Shadow extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path hole = new Path();
+
+        Shadow(Context context) {
+            super(context);
+            paint.setColor(Color.BLACK);
+            paint.setShadowLayer(ui.dp(18), 0, ui.dp(5), 0x80000000);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);  // Older versions only blur in software.
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float r = getWidth() / 2f, disc = ui.dp(DISC / 2) - 1;
+            // Only what falls outside the disc: a rolling cover would show the black circle.
+            hole.rewind();
+            hole.addCircle(r, r, disc, Path.Direction.CW);
+            canvas.clipOutPath(hole);
+            canvas.drawCircle(r, r, disc, paint);
+        }
+    }
+
+    /** Scales the fixed-height layout to the window and handles moving and resizing. */
+    private final class Frame extends FrameLayout {
+        private final int slop;
+        private float downX, downY;
+        private int startX, startY, startWidth, startHeight;
+        private boolean resizing, moved;
+
+        Frame(Context context) {
+            super(context);
+            slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            setClipChildren(false);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
+            float scale = (float) height / ui.dp(HEIGHT);
+            View root = getChildAt(0);
+            root.measure(MeasureSpec.makeMeasureSpec(Math.round(width / scale), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(ui.dp(HEIGHT), MeasureSpec.EXACTLY));
+            root.setPivotX(0);
+            root.setPivotY(0);
+            root.setScaleX(scale);
+            root.setScaleY(scale);
+            setMeasuredDimension(width, height);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            View root = getChildAt(0);
+            root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+        }
+
+        private boolean onHandle(MotionEvent e) {
+            int reach = ui.dp(32);
+            // The corner must not take touches from the next button, which on a small widget is
+            // closer to it than the handle reaches.
+            float scale = (float) getHeight() / ui.dp(HEIGHT);
+            boolean onNext = e.getX() < getWidth() - ui.dp(22) * scale
+                    && e.getY() < getHeight() - ui.dp(PAD + CARD_EDGE + 12) * scale;
+            return !onNext && e.getX() > getWidth() - reach && e.getY() > getHeight() - reach;
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (closing) return true;
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                begin(e);
+                return resizing;  // The corner is for resizing, not the button under it.
+            }
+            // A drag that starts on a button moves the widget instead.
+            return e.getActionMasked() == MotionEvent.ACTION_MOVE && beyondSlop(e);
+        }
+
+        private void begin(MotionEvent e) {
+            downX = e.getRawX();
+            downY = e.getRawY();
+            startX = params.x;
+            startY = params.y;
+            startWidth = params.width;
+            startHeight = params.height;
+            resizing = onHandle(e);
+            moved = false;
+        }
+
+        private boolean beyondSlop(MotionEvent e) {
+            return Math.hypot(e.getRawX() - downX, e.getRawY() - downY) > slop;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (closing) return true;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE:
+                    if (!moved && !beyondSlop(e)) return true;
+                    moved = true;
+                    // Half see-through while being moved, to show what is underneath.
+                    if (!resizing) getChildAt(0).setAlpha(DRAG_ALPHA);
+                    int dx = Math.round(e.getRawX() - downX), dy = Math.round(e.getRawY() - downY);
+                    if (resizing) {
+                        int height = Math.max(ui.dp(100), startHeight + dy);
+                        int width = Math.max(Math.round(height * NARROWEST),
+                                Math.min(Math.round(height * WIDEST), startWidth + dx));
+                        width = Math.min(width, screen().widthPixels);
+                        params.width = width;
+                        params.height = Math.min(height, Math.round(width / NARROWEST));
+                    } else {
+                        params.x = startX + dx;
+                        params.y = startY + dy;
+                    }
+                    keepOnScreen();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:  // The system may take a drag over, near an edge.
+                    getChildAt(0).setAlpha(1);
+                    if (moved && isShown()) remember();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+}

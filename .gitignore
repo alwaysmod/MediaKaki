@@ -1,0 +1,6 @@
+/build/
+/.toolchain/
+
+# Signing keys: never publish them.
+*.keystore
+*.jks

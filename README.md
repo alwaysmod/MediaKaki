@@ -1,0 +1,60 @@
+# MediaKaki
+
+A floating media widget for the Screenmate One. In split screen it sits over the Tesla media player
+and shows what Android is playing.
+
+<p align="center">
+  <img src="docs/screenshot.png" width="420" alt="MediaKaki over the Tesla media player">
+</p>
+
+- Supports media apps such as Spotify, YouTube Music and Apple Music. Choose which ones it shows.
+- Fits over the current Tesla media player.
+- Spinning cover, title, artist, source app, progress and playback controls. The card takes its
+  colours from the cover.
+
+It needs Android 8 or newer and only sees media playing on the Android device, not the car's own
+radio or streaming.
+
+## Install
+
+1. On the Screenmate, open the [latest release](https://github.com/alwaysmod/MediaKaki/releases/latest)
+   and download `MediaKaki.apk`.
+2. Open the downloaded file. If Android asks, allow your browser to install unknown apps.
+3. Open MediaKaki and grant the permissions it asks for.
+
+## Updates
+
+MediaKaki asks GitHub once a day whether there is a newer release, and tells you with a silent
+notification, once for each version. You can also use **Check for updates** at the bottom of the app.
+Nothing is downloaded until you tap **Update**, and
+Android asks you to confirm the install. The first time, you also have to allow MediaKaki to install
+apps. This is the only thing it uses the internet for.
+
+## Permissions
+
+The app asks for notification access (to see what is playing), "display over other apps" and, on
+Android 13 or newer, notifications. It asks to install apps only when you first update.
+
+If Android blocks one as a "restricted setting", open the app's **App info** page, choose
+**⋮ → Allow restricted settings** and try again. If your device has no such option, use adb:
+
+    adb shell cmd notification allow_listener com.mediakaki/com.mediakaki.MediaListener
+    adb shell appops set com.mediakaki SYSTEM_ALERT_WINDOW allow
+
+## Build
+
+You need Linux on x86-64, JDK 17 or newer, Python 3 and curl.
+
+    ./fetch-toolchain.sh   # once: downloads the build tools
+    ./build.sh             # runs the tests, produces build/MediaKaki.apk
+
+The Android SDK tools are under
+[Google's SDK licence](https://developer.android.com/studio/terms). `release.keystore` is created on
+the first build. Keep it, or devices will refuse your updates.
+
+## Licence
+
+[MIT](LICENSE). The bundled fonts, Space Grotesk and Inter, are under the
+[SIL Open Font License](assets/fonts/).
+
+Not affiliated with or endorsed by Tesla, Screenmate or any of the media apps.

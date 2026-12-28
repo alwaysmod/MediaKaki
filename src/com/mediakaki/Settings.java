@@ -1,0 +1,49 @@
+package com.mediakaki;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** What the user chose. */
+final class Settings {
+    static final String SHOW = "show";
+
+    /** On unless switched off. */
+    static final List<String> DEFAULT_APPS = Arrays.asList(
+            "com.spotify.music",
+            "com.google.android.apps.youtube.music",
+            "com.apple.android.music",
+            "com.radiokaki");
+
+    static SharedPreferences of(Context context) {
+        return context.getSharedPreferences("settings", Context.MODE_PRIVATE);
+    }
+
+    static boolean shows(SharedPreferences p, String app) {
+        return p.getBoolean("app:" + app, DEFAULT_APPS.contains(app));
+    }
+
+    static void setShows(SharedPreferences p, String app, boolean on) {
+        p.edit().putBoolean("app:" + app, on).apply();
+    }
+
+    /** Apps that have had a media session, so that they can be listed. */
+    static Set<String> seen(SharedPreferences p) {
+        return p.getStringSet("seen", new HashSet<>());
+    }
+
+    static void see(SharedPreferences p, String app) {
+        Set<String> seen = seen(p);
+        if (seen.contains(app)) return;
+        Set<String> more = new HashSet<>(seen);
+        more.add(app);
+        p.edit().putStringSet("seen", more).apply();
+    }
+
+    static void forgetPosition(SharedPreferences.Editor edit) {
+        edit.remove("x").remove("y").remove("width").remove("height");
+    }
+}
