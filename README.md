@@ -10,6 +10,7 @@ and shows what Android is playing.
 - Supports media apps such as Spotify, YouTube Music and Apple Music. Choose which ones it shows.
 - Fits over the current Tesla media player.
 - Sits on the right of the screen, or on the left if you choose that in the app.
+- **Stop MediaKaki** in the app turns it off completely until you next open it.
 - Spinning cover, title, artist, source app, progress and playback controls. The card takes its
   colours from the cover.
 

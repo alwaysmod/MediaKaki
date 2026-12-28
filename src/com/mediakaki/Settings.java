@@ -12,6 +12,8 @@ final class Settings {
     static final String SHOW = "show";
     /** Which side of the screen the widget sits on; right unless chosen. */
     static final String LEFT = "left";
+    /** Stopped from the app, until it is next opened. */
+    static final String STOPPED = "stopped";
 
     /** On unless switched off. */
     static final List<String> DEFAULT_APPS = Arrays.asList(

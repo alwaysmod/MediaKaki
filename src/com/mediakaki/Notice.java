@@ -38,7 +38,9 @@ public class Notice extends BroadcastReceiver {
     /** Puts it up, or brings it up to date. */
     static void post(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (!MediaListener.allowed(context)) {  // Without it there is no widget to control.
+        // Without access, or once stopped, there is no widget to control.
+        if (!MediaListener.allowed(context)
+                || Settings.of(context).getBoolean(Settings.STOPPED, false)) {
             manager.cancel(ID);
             return;
         }
@@ -70,7 +72,10 @@ public class Notice extends BroadcastReceiver {
     /** Pops up once, without a sound, and stays in the shade. False if it may not be shown. */
     static boolean postUpdate(Context context, String version) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (!manager.areNotificationsEnabled()) return false;
+        if (!manager.areNotificationsEnabled()
+                || Settings.of(context).getBoolean(Settings.STOPPED, false)) {
+            return false;
+        }
         // High importance is what makes it pop up.
         NotificationChannel channel = new NotificationChannel(UPDATES, "Updates",
                 NotificationManager.IMPORTANCE_HIGH);

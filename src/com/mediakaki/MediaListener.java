@@ -49,6 +49,11 @@ public class MediaListener extends NotificationListenerService implements Overla
 
     private final MediaSessionManager.OnActiveSessionsChangedListener changed = this::watch;
     private final SharedPreferences.OnSharedPreferenceChangeListener settings = (p, key) -> {
+        if (Settings.STOPPED.equals(key) && p.getBoolean(Settings.STOPPED, false)) {
+            disconnect();
+            requestUnbind();
+            return;
+        }
         if (Settings.LEFT.equals(key) || "x".equals(key) && !p.contains("x")) {
             widget.settle();
         }
@@ -80,8 +85,12 @@ public class MediaListener extends NotificationListenerService implements Overla
 
     @Override
     public void onListenerConnected() {
-        connected = true;
         prefs = Settings.of(this);
+        if (prefs.getBoolean(Settings.STOPPED, false)) {  // The system binds again after a restart.
+            requestUnbind();
+            return;
+        }
+        connected = true;
         widget = new Overlay(this, this);
         prefs.registerOnSharedPreferenceChangeListener(settings);
         sessions = getSystemService(MediaSessionManager.class);

@@ -45,6 +45,8 @@ public class MainActivity extends Activity {
     private static final String LISTENING = "listening", DRAWING = "drawing";
     private static final String POSTING = "android.permission.POST_NOTIFICATIONS";
 
+    private static final int STOP_INK = 0xFFFDA4AF;
+
     private Ui ui;
     private SharedPreferences prefs;
     private Toggle show;
@@ -107,6 +109,8 @@ public class MainActivity extends Activity {
         grid = new GridLayout(this);
         grid.setColumnCount(wide ? 2 : 1);
         page.addView(grid, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), -6, 10, -6, 0));
+
+        page.addView(stop(), stopParams());
 
         page.addView(footer(), ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 18, 0, 0));
 
@@ -182,6 +186,37 @@ public class MainActivity extends Activity {
         return brand;
     }
 
+    /** Turns everything off until the app is opened again. */
+    private View stop() {
+        TextView stop = ui.text(ui.semibold, 16, STOP_INK);
+        stop.setText("Stop MediaKaki");
+        stop.setGravity(Gravity.CENTER);
+        stop.setBackground(ui.ripple(ui.box(0x14FB7185, 0x77FB7185, 16), 16));
+        stop.setOnClickListener(v -> {
+            AlertDialog ask = new AlertDialog.Builder(this)
+                    .setTitle("Stop MediaKaki?")
+                    .setMessage("Removes the widget and its notification, and stops update checks. "
+                            + "It stays off until you open MediaKaki again.")
+                    .setPositiveButton("Stop", (d, which) -> {
+                        prefs.edit().putBoolean(Settings.STOPPED, true).apply();
+                        Notice.remove(this);
+                        Notice.removeUpdate(this);
+                        finishAndRemoveTask();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            ask.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(STOP_INK);
+        });
+        return stop;
+    }
+
+    private LinearLayout.LayoutParams stopParams() {
+        LinearLayout.LayoutParams p = Ui.size(ui.dp(260), ui.dp(50));
+        p.gravity = Gravity.CENTER_HORIZONTAL;
+        p.topMargin = ui.dp(28);
+        return p;
+    }
+
     /** The version, a way to look for a newer one, and the link to the source. */
     private View footer() {
         LinearLayout footer = ui.column();
@@ -212,6 +247,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        prefs.edit().remove(Settings.STOPPED).apply();  // Opening the app starts it again.
         prefs.registerOnSharedPreferenceChangeListener(changes);
         show.set(prefs.getBoolean(Settings.SHOW, true));
         showApps();
