@@ -10,6 +10,8 @@ import java.util.Set;
 /** What the user chose. */
 final class Settings {
     static final String SHOW = "show";
+    /** Which side of the screen the widget sits on; right unless chosen. */
+    static final String LEFT = "left";
 
     /** On unless switched off. */
     static final List<String> DEFAULT_APPS = Arrays.asList(
@@ -41,6 +43,11 @@ final class Settings {
         Set<String> more = new HashSet<>(seen);
         more.add(app);
         p.edit().putStringSet("seen", more).apply();
+    }
+
+    /** Also drops a dragged place across the screen, keeping the height and size. */
+    static void setLeft(SharedPreferences p, boolean left) {
+        p.edit().putBoolean(LEFT, left).remove("x").apply();
     }
 
     static void forgetPosition(SharedPreferences.Editor edit) {

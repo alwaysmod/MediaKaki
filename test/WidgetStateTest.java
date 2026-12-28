@@ -42,6 +42,10 @@ public final class WidgetStateTest {
         check(w.update(Arrays.asList(s("spotify", "b", false)), 123_000) == null,
                 "gone when that session closes");
 
+        check(WidgetState.sideX(false, 1920, 737, 0, 18) == 1165, "right is over the Tesla player");
+        check(WidgetState.sideX(true, 1920, 737, 0, 18) == 0, "left edge");
+        check(WidgetState.sideX(false, 1080, 1200, 42, 42) == 0, "never off the left edge");
+
         System.out.println("WidgetStateTest: " + checks + " checks passed");
     }
 }

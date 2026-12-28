@@ -49,6 +49,9 @@ public class MediaListener extends NotificationListenerService implements Overla
 
     private final MediaSessionManager.OnActiveSessionsChangedListener changed = this::watch;
     private final SharedPreferences.OnSharedPreferenceChangeListener settings = (p, key) -> {
+        if (Settings.LEFT.equals(key) || "x".equals(key) && !p.contains("x")) {
+            widget.settle();
+        }
         if (Settings.SHOW.equals(key)) {
             Notice.post(this);
             refresh();
@@ -114,7 +117,7 @@ public class MediaListener extends NotificationListenerService implements Overla
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        if (connected) widget.keepOnScreen();
+        if (connected) widget.settle();
     }
 
     /** Some apps put the cover only in their notification, which may arrive after the track. */

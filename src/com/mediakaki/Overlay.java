@@ -75,7 +75,10 @@ final class Overlay {
 
     // On the Screenmate's 1920x1200 split screen the card lands on the Tesla's media player:
     // 704x184 at (1198, 898). The window is that plus the disc's overhang and shadow.
-    private static final int CAR_X = 1165, CAR_Y = 863, CAR_WIDTH = 737, CAR_HEIGHT = 254;
+    private static final int CAR_Y = 863, CAR_WIDTH = 737, CAR_HEIGHT = 254;
+    // The window's distance from each side there. On the right that puts it at x = 1165; on the
+    // left the disc's shadow room already makes the gap.
+    private static final int CAR_LEFT_GAP = 0, CAR_RIGHT_GAP = 18;
 
     private static final float DRAG_ALPHA = .5f;
 
@@ -227,7 +230,7 @@ final class Overlay {
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = p.getInt("x", car(screen) ? CAR_X : ui.dp(16));
+        params.x = p.getInt("x", sideX(screen, width));
         params.y = p.getInt("y", car(screen) ? CAR_Y : screen.heightPixels - height - ui.dp(64));
         if (Build.VERSION.SDK_INT >= 28) {
             params.layoutInDisplayCutoutMode =
@@ -263,7 +266,21 @@ final class Overlay {
         if (frame != null && frame.isAttachedToWindow()) windows.updateViewLayout(frame, params);
     }
 
-    /** Back over the Tesla's player, at its size. */
+    private int sideX(DisplayMetrics screen, int width) {
+        boolean car = car(screen);
+        return WidgetState.sideX(Settings.of(service).getBoolean(Settings.LEFT, false),
+                screen.widthPixels, width, car ? CAR_LEFT_GAP : ui.dp(16),
+                car ? CAR_RIGHT_GAP : ui.dp(16));
+    }
+
+    /** After the side is chosen or the screen rotates; a dragged place stays. */
+    void settle() {
+        if (params == null) return;
+        if (!Settings.of(service).contains("x")) params.x = sideX(screen(), params.width);
+        keepOnScreen();
+    }
+
+    /** Back to the chosen side, at the starting height and size. */
     private void snapBack() {
         SharedPreferences.Editor edit = Settings.of(service).edit();
         Settings.forgetPosition(edit);
@@ -272,7 +289,7 @@ final class Overlay {
         boolean car = car(screen);
         params.width = car ? CAR_WIDTH : defaultWidth(screen);
         params.height = car ? CAR_HEIGHT : Math.round(params.width / DEFAULT_SHAPE);
-        params.x = car ? CAR_X : ui.dp(16);
+        params.x = sideX(screen, params.width);
         params.y = car ? CAR_Y : screen.heightPixels - params.height - ui.dp(64);
         keepOnScreen();
     }
@@ -442,7 +459,7 @@ final class Overlay {
     private View corner() {
         LinearLayout row = ui.row();
         row.setPadding(0, ui.dp(3), ui.dp(16), 0);
-        ImageButton target = small(R.drawable.ic_target, "Back to the Tesla player's place");
+        ImageButton target = small(R.drawable.ic_target, "Back to the starting place");
         target.setOnClickListener(v -> snapBack());
         ImageButton close = small(R.drawable.ic_close, "Hide widget");
         close.setOnClickListener(v -> host.close());

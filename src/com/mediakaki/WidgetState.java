@@ -10,6 +10,11 @@ final class WidgetState {
     static final long PAUSE_HIDE_MS = 60_000;
 
     /** A media session of a chosen app that has a track. Listed in the system's priority order. */
+    /** The window's left edge when it sits against a side of the screen. */
+    static int sideX(boolean left, int screen, int width, int leftGap, int rightGap) {
+        return left ? leftGap : Math.max(0, screen - width - rightGap);
+    }
+
     static final class Session {
         final String app, track;
         final boolean playing;

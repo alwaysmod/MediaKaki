@@ -71,9 +71,10 @@ public class MainActivity extends Activity {
         page.setPadding(ui.dp(26), ui.dp(20), ui.dp(26), ui.dp(24));
 
         boolean wide = getResources().getConfiguration().screenWidthDp >= 700;
-        // On a narrow screen the switch goes below the name instead of beside it.
-        LinearLayout header = wide ? ui.row() : ui.column();
-        header.addView(brand(), wide ? new LinearLayout.LayoutParams(0, Ui.WRAP, 1)
+        // On a narrow screen the controls go below the name instead of beside it.
+        boolean across = getResources().getConfiguration().screenWidthDp >= 900;
+        LinearLayout header = across ? ui.row() : ui.column();
+        header.addView(brand(), across ? new LinearLayout.LayoutParams(0, Ui.WRAP, 1)
                 : Ui.size(Ui.MATCH, Ui.WRAP));
         LinearLayout main = ui.row();
         main.setBackground(ui.box(0x0DFFFFFF, 0x17FFFFFF, 18));
@@ -84,8 +85,10 @@ public class MainActivity extends Activity {
         show = new Toggle(this);
         main.addView(show, ui.margins(Ui.size(ui.dp(58), ui.dp(32)), 14, 0, 0, 0));
         main.setOnClickListener(v -> setShown(!prefs.getBoolean(Settings.SHOW, true)));
-        header.addView(main, ui.margins(Ui.size(wide ? Ui.WRAP : Ui.MATCH, Ui.WRAP),
-                0, wide ? 0 : 16, 0, 0));
+        header.addView(position(), ui.margins(Ui.size(across ? Ui.WRAP : Ui.MATCH, Ui.WRAP),
+                0, across ? 0 : 16, across ? 12 : 0, 0));
+        header.addView(main, ui.margins(Ui.size(across ? Ui.WRAP : Ui.MATCH, Ui.WRAP),
+                0, across ? 0 : 12, 0, 0));
         page.addView(header);
 
         updater = Updater.of(this);
@@ -126,6 +129,44 @@ public class MainActivity extends Activity {
         if (UPDATE.equals(intent.getAction())
                 && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
             updater.update();
+        }
+    }
+
+    /** Which side of the screen the widget sits on. */
+    private View position() {
+        LinearLayout box = ui.row();
+        box.setBackground(ui.box(0x0DFFFFFF, 0x17FFFFFF, 18));
+        box.setPadding(ui.dp(20), ui.dp(12), ui.dp(16), ui.dp(12));
+        TextView label = ui.text(ui.semibold, 17, Ui.INK);
+        label.setText("Position");
+        box.addView(label);
+        LinearLayout choice = ui.row();
+        choice.setBackground(ui.fill(0x1FFFFFFF, 16));
+        choice.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        TextView[] sides = new TextView[2];  // Left, then right.
+        for (int i = 0; i < sides.length; i++) {
+            boolean left = i == 0;
+            sides[i] = ui.text(ui.semibold, 15, Ui.INK);
+            sides[i].setText(left ? "Left" : "Right");
+            sides[i].setGravity(Gravity.CENTER);
+            // Tapping the side already chosen also brings a dragged widget back to it.
+            sides[i].setOnClickListener(v -> {
+                Settings.setLeft(prefs, left);
+                mark(sides);
+            });
+            choice.addView(sides[i], Ui.size(ui.dp(72), ui.dp(32)));
+        }
+        mark(sides);
+        box.addView(choice, ui.margins(Ui.size(Ui.WRAP, Ui.WRAP), 14, 0, 0, 0));
+        return box;
+    }
+
+    private void mark(TextView[] sides) {
+        int chosen = prefs.getBoolean(Settings.LEFT, false) ? 0 : 1;
+        for (int i = 0; i < sides.length; i++) {
+            sides[i].setSelected(i == chosen);
+            sides[i].setTextColor(i == chosen ? 0xFFFFFFFF : 0xFFB9C2DA);
+            sides[i].setBackground(i == chosen ? ui.gradient(13) : null);
         }
     }
 
