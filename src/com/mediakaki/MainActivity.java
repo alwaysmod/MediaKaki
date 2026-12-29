@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
 
         boolean wide = getResources().getConfiguration().screenWidthDp >= 700;
         // On a narrow screen the controls go below the name instead of beside it.
-        boolean across = getResources().getConfiguration().screenWidthDp >= 900;
+        boolean across = getResources().getConfiguration().screenWidthDp >= 1080;
         LinearLayout header = across ? ui.row() : ui.column();
         header.addView(brand(), across ? new LinearLayout.LayoutParams(0, Ui.WRAP, 1)
                 : Ui.size(Ui.MATCH, Ui.WRAP));
@@ -89,6 +89,8 @@ public class MainActivity extends Activity {
         main.setOnClickListener(v -> setShown(!prefs.getBoolean(Settings.SHOW, true)));
         header.addView(position(), ui.margins(Ui.size(across ? Ui.WRAP : Ui.MATCH, Ui.WRAP),
                 0, across ? 0 : 16, across ? 12 : 0, 0));
+        header.addView(moving(), ui.margins(Ui.size(across ? Ui.WRAP : Ui.MATCH, Ui.WRAP),
+                0, across ? 0 : 12, across ? 12 : 0, 0));
         header.addView(main, ui.margins(Ui.size(across ? Ui.WRAP : Ui.MATCH, Ui.WRAP),
                 0, across ? 0 : 12, 0, 0));
         page.addView(header);
@@ -172,6 +174,25 @@ public class MainActivity extends Activity {
             sides[i].setTextColor(i == chosen ? 0xFFFFFFFF : 0xFFB9C2DA);
             sides[i].setBackground(i == chosen ? ui.gradient(13) : null);
         }
+    }
+
+    /** Whether the widget moves; long titles scroll either way. */
+    private View moving() {
+        LinearLayout box = ui.row();
+        box.setBackground(ui.box(0x0DFFFFFF, 0x17FFFFFF, 18));
+        box.setPadding(ui.dp(20), ui.dp(12), ui.dp(16), ui.dp(12));
+        TextView label = ui.text(ui.semibold, 17, Ui.INK);
+        label.setText("Animations");
+        box.addView(label);
+        Toggle toggle = new Toggle(this);
+        toggle.set(prefs.getBoolean(Settings.ANIMATE, true));
+        box.addView(toggle, ui.margins(Ui.size(ui.dp(58), ui.dp(32)), 14, 0, 0, 0));
+        box.setOnClickListener(v -> {
+            boolean on = !prefs.getBoolean(Settings.ANIMATE, true);
+            prefs.edit().putBoolean(Settings.ANIMATE, on).apply();
+            toggle.set(on);
+        });
+        return box;
     }
 
     /** The app's icon and name. */

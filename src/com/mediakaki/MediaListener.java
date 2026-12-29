@@ -57,6 +57,9 @@ public class MediaListener extends NotificationListenerService implements Overla
         if (Settings.LEFT.equals(key) || "x".equals(key) && !p.contains("x")) {
             widget.settle();
         }
+        if (Settings.ANIMATE.equals(key)) {
+            widget.setAnimations(p.getBoolean(key, true));
+        }
         if (Settings.SHOW.equals(key)) {
             Notice.post(this);
             refresh();

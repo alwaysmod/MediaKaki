@@ -14,6 +14,7 @@ and shows what Android is playing.
 - Spinning cover, title, artist, source app, progress and playback controls. The card takes its
   colours from the cover.
 - A light in the cover's colours travels round the disc while music plays.
+- Animations can be switched off to save CPU; long titles still scroll.
 
 It needs Android 8 or newer and only sees media playing on the Android device, not the car's own
 radio or streaming.

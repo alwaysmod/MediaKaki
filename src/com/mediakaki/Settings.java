@@ -10,6 +10,8 @@ import java.util.Set;
 /** What the user chose. */
 final class Settings {
     static final String SHOW = "show";
+    /** Whether the widget moves, apart from long titles; yes unless chosen. */
+    static final String ANIMATE = "animate";
     /** Which side of the screen the widget sits on; right unless chosen. */
     static final String LEFT = "left";
     /** Stopped from the app, until it is next opened. */

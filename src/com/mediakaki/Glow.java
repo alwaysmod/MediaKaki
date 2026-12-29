@@ -107,6 +107,14 @@ final class Glow extends View {
         postOnAnimation(tick);
     }
 
+    /** Out at once, with no fade. */
+    void stop() {
+        if (fade != null) fade.cancel();
+        removeCallbacks(tick);
+        playing = false;
+        setAlpha(0);
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         removeCallbacks(tick);

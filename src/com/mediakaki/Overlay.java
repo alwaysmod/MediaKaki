@@ -103,6 +103,7 @@ final class Overlay {
     private int[] tint, goal;
     private Track shown;  // What the widget last got.
     private boolean wordsLeaving, flipping;
+    private boolean animations;  // Off, everything but long titles changes at once.
     private long rollEnds;
     private int step;  // Which way the last skip on the widget went, and when.
     private long stepAt;
@@ -132,6 +133,10 @@ final class Overlay {
     /** Closes the card into the disc, which spins and shrinks away. */
     void hide() {
         if (frame == null || closing) return;
+        if (!animations) {
+            hideNow();
+            return;
+        }
         closing = true;
         animatePresence(0, CLOSE_MS);
     }
@@ -220,6 +225,7 @@ final class Overlay {
 
         DisplayMetrics screen = screen();
         SharedPreferences p = Settings.of(service);
+        animations = p.getBoolean(Settings.ANIMATE, true);
         int width = p.getInt("width", car(screen) ? CAR_WIDTH : defaultWidth(screen));
         int height = p.getInt("height",
                 car(screen) ? CAR_HEIGHT : Math.round(width / DEFAULT_SHAPE));
@@ -238,9 +244,10 @@ final class Overlay {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         keepOnScreen();
-        setPresence(0);
+        setPresence(animations ? 0 : 1);
+        if (!animations) turn.setRotation(0);  // Opening turns the disc; still, it stands upright.
         windows.addView(frame, params);
-        animatePresence(1, OPEN_MS);
+        if (animations) animatePresence(1, OPEN_MS);
     }
 
     private static boolean car(DisplayMetrics screen) {
@@ -298,6 +305,43 @@ final class Overlay {
     private void remember() {
         Settings.of(service).edit().putInt("x", params.x).putInt("y", params.y)
                 .putInt("width", params.width).putInt("height", params.height).apply();
+    }
+
+    /** After the choice in the app changes. */
+    void setAnimations(boolean on) {
+        if (frame == null || on == animations) return;
+        animations = on;
+        if (!on) still();
+        if (shown == null) return;
+        disc.setSpinning(on && shown.playing);
+        glow.setPlaying(on && shown.playing);
+    }
+
+    /** Ends whatever is moving, where it would have ended. */
+    private void still() {
+        if (closing) {
+            hideNow();
+            return;
+        }
+        if (opening != null) opening.cancel();
+        setPresence(1);
+        endSwap();
+        words.animate().cancel();
+        words.setAlpha(1);
+        words.setTranslationY(0);
+        wordsLeaving = false;
+        disc.stop();
+        disc.setRotation(0);
+        turn.setRotation(0);
+        glow.stop();
+        if (shown == null) return;
+        title.setText(shown.title);
+        artist.setText(shown.artist);
+        disc.setImage(shown.art);
+        settle(shown.playing, false);
+        if (tinting != null) tinting.cancel();
+        goal = null;
+        recolour(shown.art, false);
     }
 
     // Layout
@@ -448,6 +492,7 @@ final class Overlay {
 
     /** The button dips and springs back; the skip icons also nudge their way. */
     private void press(View button, int way) {
+        if (!animations) return;
         button.setScaleX(.92f);
         button.setScaleY(.92f);
         button.animate().scaleX(1).scaleY(1).setDuration(320)
@@ -492,26 +537,26 @@ final class Overlay {
         // The song has been found for the station whose logo is showing.
         boolean found = before != null && before.placeholder && !track.placeholder
                 && before.source.equals(track.source);
-        if (newTitle && !found) {
+        if (newTitle && !found && animations) {
             boolean ours = SystemClock.uptimeMillis() - stepAt < 3000;
             roll(ours ? step : 1);
             stepAt = 0;
-        } else if (before != null && !flipping && differs(disc.image(), track.art)) {
+        } else if (animations && before != null && !flipping && differs(disc.image(), track.art)) {
             flip();  // A better picture for what is already showing.
         }
-        if (newTitle) {
+        if (newTitle && animations) {
             changeWords();
         } else if (!wordsLeaving) {
             title.setText(track.title);
             artist.setText(track.artist);
         }
         if (!flipping) disc.setImage(track.art);  // Otherwise it changes half way round.
-        disc.setSpinning(track.playing);
-        glow.setPlaying(track.playing);
+        disc.setSpinning(animations && track.playing);
+        glow.setPlaying(animations && track.playing);
         if (before == null || before.playing != track.playing) {
-            settle(track.playing, before != null);
+            settle(track.playing, animations && before != null);
         }
-        if (!flipping) recolour(track.art, before != null);
+        if (!flipping) recolour(track.art, animations && before != null);
         play.setImageResource(track.playing ? R.drawable.ic_pause : R.drawable.ic_play);
         setProgress(track.position, track.duration);
     }
