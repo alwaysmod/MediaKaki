@@ -23,7 +23,15 @@ radio or streaming.
 1. On the Screenmate, open the [latest release](https://github.com/alwaysmod/MediaKaki/releases/latest)
    and download `MediaKaki.apk`.
 2. Open the downloaded file. If Android asks, allow your browser to install unknown apps.
-3. Open MediaKaki and grant the permissions it asks for.
+3. Open MediaKaki and tap to grant a permission it asks for. On the Screenmate One, Android blocks
+   it the first time as a "restricted setting". This is expected for apps from outside the Play
+   Store.
+4. Allow restricted settings:
+   1. Open MediaKaki's **App info** page (press and hold the app icon, then tap **App info**, or
+      find it under **Settings → Apps**).
+   2. Tap **⋮** (three dots) at the top right.
+   3. Tap **Allow restricted settings** and confirm.
+5. Go back to MediaKaki and grant the permissions it asks for.
 
 ## Updates
 
@@ -38,8 +46,8 @@ apps. This is the only thing it uses the internet for.
 The app asks for notification access (to see what is playing), "display over other apps" and, on
 Android 13 or newer, notifications. It asks to install apps only when you first update.
 
-If Android blocks one as a "restricted setting", open the app's **App info** page, choose
-**⋮ → Allow restricted settings** and try again. If your device has no such option, use adb:
+If Android blocks one as a "restricted setting", follow step 4 under [Install](#install). If your
+device has no such option, use adb:
 
     adb shell cmd notification allow_listener com.mediakaki/com.mediakaki.MediaListener
     adb shell appops set com.mediakaki SYSTEM_ALERT_WINDOW allow
