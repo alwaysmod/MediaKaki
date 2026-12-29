@@ -18,10 +18,11 @@ java -jar $T/ecj.jar -nowarn -source 1.8 -target 1.8 -encoding UTF-8 -bootclassp
 # Host tests
 java -jar $T/ecj.jar -nowarn -source 17 -target 17 -encoding UTF-8 -d build/obj/test \
     src/com/mediakaki/WidgetState.java src/com/mediakaki/Palette.java \
-    src/com/mediakaki/Version.java test/*.java
+    src/com/mediakaki/Version.java src/com/mediakaki/GlowPath.java test/*.java
 java -cp build/obj/test com.mediakaki.WidgetStateTest
 java -cp build/obj/test com.mediakaki.PaletteTest
 java -cp build/obj/test com.mediakaki.VersionTest
+java -cp build/obj/test com.mediakaki.GlowPathTest
 
 java -cp $T/d8.jar com.android.tools.r8.D8 --release --min-api 26 --lib $T/android.jar \
     --output build/obj $(find build/obj/classes -name '*.class')

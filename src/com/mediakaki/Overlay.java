@@ -95,6 +95,7 @@ final class Overlay {
     private boolean closing;
     private FrameLayout card, record, turn, flipper;
     private View shadow, words;
+    private Glow glow;
     private Disc leaving;
     private LayerDrawable backdrop;
     private LinearLayout pill;
@@ -348,6 +349,9 @@ final class Overlay {
         FrameLayout.LayoutParams spot = new FrameLayout.LayoutParams(ui.dp(DISC), ui.dp(DISC));
         spot.setMargins(ui.dp(PAD), ui.dp(PAD), 0, 0);
         record.addView(turn, spot);
+        // Above the disc and outside what turns, so that it keeps its own path.
+        glow = new Glow(context, ui.dp(DISC) / 2f);
+        record.addView(glow, Ui.MATCH, Ui.MATCH);
         return root;
     }
 
@@ -503,6 +507,7 @@ final class Overlay {
         }
         if (!flipping) disc.setImage(track.art);  // Otherwise it changes half way round.
         disc.setSpinning(track.playing);
+        glow.setPlaying(track.playing);
         if (before == null || before.playing != track.playing) {
             settle(track.playing, before != null);
         }
@@ -588,7 +593,7 @@ final class Overlay {
     /** A paused disc sits a little smaller. */
     private void settle(boolean playing, boolean animate) {
         float scale = playing ? 1 : PAUSED_SCALE;
-        for (View v : new View[] {turn, shadow}) {
+        for (View v : new View[] {turn, shadow, glow}) {
             v.animate().cancel();
             if (animate) {
                 v.animate().scaleX(scale).scaleY(scale).setDuration(500)
@@ -641,6 +646,7 @@ final class Overlay {
         pill.setBackground(ui.box(alpha(first, 0x1F), alpha(first, 0x52), 99));
         playFace.setColors(new int[] {first, second});
         progress.colors(first, second);
+        glow.colors(first, second);
     }
 
     private void glow(int layer, int color) {

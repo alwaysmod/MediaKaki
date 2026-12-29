@@ -13,6 +13,7 @@ and shows what Android is playing.
 - **Stop MediaKaki** in the app turns it off completely until you next open it.
 - Spinning cover, title, artist, source app, progress and playback controls. The card takes its
   colours from the cover.
+- A light in the cover's colours travels round the disc while music plays.
 
 It needs Android 8 or newer and only sees media playing on the Android device, not the car's own
 radio or streaming.
