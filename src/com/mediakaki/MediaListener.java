@@ -160,7 +160,6 @@ public class MediaListener extends NotificationListenerService implements Overla
 
     private void refresh() {
         if (!connected) return;
-        long now = SystemClock.elapsedRealtime();
         List<WidgetState.Session> list = new ArrayList<>();
         Map<WidgetState.Session, MediaController> of = new HashMap<>();
         for (MediaController c : controllers) {
@@ -172,14 +171,12 @@ public class MediaListener extends NotificationListenerService implements Overla
             list.add(s);
             of.put(s, c);
         }
-        current = of.get(state.update(list, now));
+        current = of.get(state.update(list));
 
         main.removeCallbacks(later);
         main.removeCallbacks(tick);
-        long next = state.nextChange(now);
-        if (next >= 0) main.postDelayed(later, next + 50);
 
-        if (current == null || !state.visible(now) || !prefs.getBoolean(Settings.SHOW, true)
+        if (current == null || !prefs.getBoolean(Settings.SHOW, true)
                 || !android.provider.Settings.canDrawOverlays(this)) {
             widget.hide();
             return;

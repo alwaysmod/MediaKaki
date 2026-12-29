@@ -189,8 +189,11 @@ final class Ui {
     static final class Marquee extends View {
         private static final long HOLD_MS = 2000;
         private static final float SPEED = 60, GAP = 60, FADE = 28;  // dp, dp/s
+        private static final float RAMP_MS = 600;  // To reach full speed, and to stop again.
 
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Letters may sit between pixels, or a slow scroll moves in uneven whole-pixel steps.
+        private final Paint paint = new Paint(
+                Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
         private Shader fade;
         private final int color;
         private final float density;
@@ -238,13 +241,23 @@ final class Ui {
                 return;
             }
             float loop = width + GAP * density, speed = SPEED * density;
-            long cycle = HOLD_MS + (long) (loop / speed * 1000);
-            long t = (SystemClock.uptimeMillis() - since) % cycle;
-            float x = Math.max(0, t - HOLD_MS) * speed / 1000;
+            float run = loop / speed * 1000 + RAMP_MS;
+            // The frame's own time, not the clock now, which varies with when this draw runs.
+            long t = Math.max(0, getDrawingTime() - since) % (HOLD_MS + (long) run);
+            float x = travelled(Math.max(0, t - HOLD_MS), run, loop, speed / 1000);
             paint.setShader(fade);
             canvas.drawText(text, -x, baseline, paint);
             canvas.drawText(text, loop - x, baseline, paint);
-            postInvalidateOnAnimation();  // Every frame: 60 fps on the car's screen.
+            if (t < HOLD_MS) postInvalidateDelayed(HOLD_MS - t);  // Nothing moves until then.
+            else postInvalidateOnAnimation();  // Every frame: 60 fps on the car's screen.
+        }
+
+        /** Distance scrolled at time t of a run that speeds up, cruises and slows to a stop. */
+        private static float travelled(float t, float run, float loop, float speed) {
+            float left = run - t;
+            if (t < RAMP_MS) return speed * t * t / (2 * RAMP_MS);
+            if (left < RAMP_MS) return loop - speed * left * left / (2 * RAMP_MS);
+            return speed * (t - RAMP_MS / 2);
         }
     }
 }

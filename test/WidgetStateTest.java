@@ -17,29 +17,20 @@ public final class WidgetStateTest {
 
     public static void main(String[] args) {
         WidgetState w = new WidgetState();
-        check(w.update(Collections.emptyList(), 0) == null && !w.visible(0), "nothing loaded");
-        check(w.update(Arrays.asList(s("spotify", "a", false)), 0) == null,
+        check(w.update(Collections.emptyList()) == null, "nothing loaded");
+        check(w.update(Arrays.asList(s("spotify", "a", false))) == null,
                 "a paused session that never played stays hidden");
+        check(w.update(Arrays.asList(s("spotify", "a", true))).app.equals("spotify"), "play");
+        check(w.update(Arrays.asList(s("spotify", "a", false))).app.equals("spotify"),
+                "stays when paused");
 
-        check(w.update(Arrays.asList(s("spotify", "a", true)), 1000).app.equals("spotify"), "play");
-        check(w.visible(1000) && w.nextChange(1000) == -1, "shown while playing");
-
-        w.update(Arrays.asList(s("spotify", "a", false)), 2000);
-        check(w.visible(61_999) && !w.visible(62_000), "hides a minute after pausing");
-        check(w.nextChange(2000) == 60_000, "wakes to hide");
-        w.update(Arrays.asList(s("spotify", "a", false)), 30_000);
-        check(!w.visible(62_000), "repeat updates do not restart the pause timer");
-
-        w.update(Arrays.asList(s("spotify", "a", true)), 70_000);
-        check(w.visible(70_000), "back on play");
-
-        check(w.update(Arrays.asList(s("radio", "x", true), s("spotify", "a", true)), 120_000)
+        check(w.update(Arrays.asList(s("radio", "x", true), s("spotify", "a", true)))
                 .app.equals("spotify"), "stays with the shown app when two play");
-        check(w.update(Arrays.asList(s("radio", "x", true), s("spotify", "b", false)), 121_000)
+        check(w.update(Arrays.asList(s("radio", "x", true), s("spotify", "b", false)))
                 .app.equals("radio"), "the playing one wins");
-        check(w.update(Arrays.asList(s("spotify", "b", false), s("radio", "x", false)), 122_000)
+        check(w.update(Arrays.asList(s("spotify", "b", false), s("radio", "x", false)))
                 .app.equals("radio"), "after pausing, the last one that played");
-        check(w.update(Arrays.asList(s("spotify", "b", false)), 123_000) == null,
+        check(w.update(Arrays.asList(s("spotify", "b", false))) == null,
                 "gone when that session closes");
 
         check(WidgetState.sideX(false, 1920, 737, 0, 18) == 1165, "right is over the Tesla player");

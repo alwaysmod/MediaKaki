@@ -3,12 +3,9 @@ package com.mediakaki;
 import java.util.List;
 
 /**
- * Which player the widget follows and whether it shows. Plain Java, so it is tested on the host.
- * Times are milliseconds on any clock that only goes forward.
+ * Which player the widget follows. Plain Java, so it is tested on the host.
  */
 final class WidgetState {
-    static final long PAUSE_HIDE_MS = 60_000;
-
     /** A media session of a chosen app that has a track. Listed in the system's priority order. */
     /** The window's left edge when it sits against a side of the screen. */
     static int sideX(boolean left, int screen, int width, int leftGap, int rightGap) {
@@ -26,12 +23,10 @@ final class WidgetState {
         }
     }
 
-    private Session current;
     private String lastPlayed;  // The app that played most recently.
-    private long pausedAt;
 
-    /** Call whenever the sessions change. Returns the one to show, or null. */
-    Session update(List<Session> sessions, long now) {
+    /** Call whenever the sessions change. Returns the one to show, playing or paused, or null. */
+    Session update(List<Session> sessions) {
         Session chosen = null;
         for (Session s : sessions) {
             if (s.playing) {
@@ -47,30 +42,7 @@ final class WidgetState {
                 }
             }
         }
-        if (chosen != null) {
-            boolean same = current != null && current.app.equals(chosen.app);
-            if (chosen.playing) {
-                lastPlayed = chosen.app;
-            } else if (!same || current.playing) {
-                pausedAt = now;
-            }
-        }
-        current = chosen;
+        if (chosen != null && chosen.playing) lastPlayed = chosen.app;
         return chosen;
-    }
-
-    boolean visible(long now) {
-        if (current == null) return false;
-        return current.playing || now - pausedAt < PAUSE_HIDE_MS;
-    }
-
-    /** How long until visible() may change by itself, or -1 if it will not. */
-    long nextChange(long now) {
-        long next = -1;
-        if (current != null && !current.playing) {
-            long hide = pausedAt + PAUSE_HIDE_MS - now;
-            if (hide > 0) next = hide;
-        }
-        return next;
     }
 }
