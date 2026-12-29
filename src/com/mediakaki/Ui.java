@@ -200,6 +200,13 @@ final class Ui {
         private String text = "";
         private float width;
         private long since;
+        private final Runnable step = new Runnable() {
+            @Override
+            public void run() {
+                if (Frames.due()) invalidate();
+                else postOnAnimation(this);
+            }
+        };
 
         Marquee(Context context, Typeface face, float size, int color) {
             super(context);
@@ -249,7 +256,10 @@ final class Ui {
             canvas.drawText(text, -x, baseline, paint);
             canvas.drawText(text, loop - x, baseline, paint);
             if (t < HOLD_MS) postInvalidateDelayed(HOLD_MS - t);  // Nothing moves until then.
-            else postInvalidateOnAnimation();  // Every frame: 60 fps on the car's screen.
+            else {
+                removeCallbacks(step);
+                postOnAnimation(step);
+            }
         }
 
         /** Distance scrolled at time t of a run that speeds up, cruises and slows to a stop. */

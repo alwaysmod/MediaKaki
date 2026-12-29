@@ -32,6 +32,10 @@ final class Glow extends View {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            if (!Frames.due()) {
+                postOnAnimation(this);
+                return;
+            }
             invalidate();
             // Runs on while fading out after a pause, then stops.
             if (playing || getAlpha() > 0) postOnAnimation(this);

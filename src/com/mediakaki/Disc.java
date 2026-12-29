@@ -26,6 +26,10 @@ final class Disc extends View {
     private final Runnable frame = new Runnable() {
         @Override
         public void run() {
+            if (!Frames.due()) {
+                postOnAnimation(this);
+                return;
+            }
             long now = System.nanoTime();
             float dt = Math.min(.05f, (now - last) / 1e9f);
             last = now;
