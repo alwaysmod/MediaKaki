@@ -61,6 +61,8 @@ public class MainActivity extends Activity {
 
     private final SharedPreferences.OnSharedPreferenceChangeListener changes = (p, key) -> {
         if (Settings.SHOW.equals(key)) show.set(p.getBoolean(Settings.SHOW, true));
+        // Close in the notification, with this screen open.
+        if (Settings.STOPPED.equals(key) && p.getBoolean(key, false)) finishAndRemoveTask();
     };
 
     @Override
