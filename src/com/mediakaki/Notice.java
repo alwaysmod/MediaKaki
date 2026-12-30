@@ -16,6 +16,7 @@ import android.graphics.drawable.Icon;
 public class Notice extends BroadcastReceiver {
     private static final String TOGGLE = "com.mediakaki.TOGGLE";
     private static final String RESTORE = "com.mediakaki.RESTORE";
+    private static final String CLOSE = "com.mediakaki.CLOSE";
     private static final String CHANNEL = "widget";
     private static final int ID = 1, UPDATE_ID = 2;
     private static final String UPDATES = "updates";
@@ -25,6 +26,13 @@ public class Notice extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (LATER.equals(intent.getAction())) {
             Updater.of(context).later();
+            return;
+        }
+        if (CLOSE.equals(intent.getAction())) {
+            // The same as Stop in the app: off until the app is opened again.
+            Settings.of(context).edit().putBoolean(Settings.STOPPED, true).apply();
+            remove(context);
+            removeUpdate(context);
             return;
         }
         if (TOGGLE.equals(intent.getAction())) {
@@ -49,20 +57,24 @@ public class Notice extends BroadcastReceiver {
                 NotificationManager.IMPORTANCE_LOW));
         boolean shown = Settings.of(context).getBoolean(Settings.SHOW, true);
         PendingIntent toggle = broadcast(context, TOGGLE);
-        Notification.Action action = new Notification.Action.Builder(
-                Icon.createWithResource(context, R.drawable.ic_notice),
-                shown ? "Hide MediaKaki" : "Show MediaKaki", toggle).build();
         manager.notify(ID, new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notice)
                 .setContentTitle(shown ? "MediaKaki On" : "MediaKaki Hidden")
                 .setContentText(shown ? "Shows while media plays. Tap to hide." : "Tap to show.")
                 .setContentIntent(toggle)
                 .setDeleteIntent(broadcast(context, RESTORE))
-                .addAction(action)
+                .addAction(action(context, shown ? "Hide" : "Show", toggle))
+                .addAction(action(context, "Settings", app(context, 0, null)))
+                .addAction(action(context, "Close", broadcast(context, CLOSE)))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .build());
+    }
+
+    private static Notification.Action action(Context context, String label, PendingIntent intent) {
+        return new Notification.Action.Builder(
+                Icon.createWithResource(context, R.drawable.ic_notice), label, intent).build();
     }
 
     static void remove(Context context) {

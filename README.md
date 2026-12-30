@@ -11,6 +11,8 @@ and shows what Android is playing.
 - Fits over the current Tesla media player.
 - Sits on the right of the screen, or on the left if you choose that in the app.
 - **Stop MediaKaki** in the app turns it off completely until you next open it.
+- Its notification has buttons to hide or show the widget, open the settings, or close MediaKaki
+  (the same as Stop).
 - Spinning cover, title, artist, source app, progress and playback controls. The card takes its
   colours from the cover.
 - A light in the cover's colours travels round the disc while music plays.
