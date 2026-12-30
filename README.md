@@ -42,7 +42,7 @@ MediaKaki asks GitHub once a day whether there is a newer release, and tells you
 notification, once for each version. You can also use **Check for updates** at the bottom of the app.
 Nothing is downloaded until you tap **Update**, and
 Android asks you to confirm the install. The first time, you also have to allow MediaKaki to install
-apps. This is the only thing it uses the internet for.
+apps. MediaKaki opens again once it has updated. This is the only thing it uses the internet for.
 
 ## Permissions
 
