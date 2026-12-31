@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 /** A song's timed lines, and the rules for telling whether a copy is for this song. */
 final class Lyrics {
+    private static final long SHORTEST_COUNTDOWN_MS = 2000;
     private static final Pattern STAMP = Pattern.compile("\\[(\\d+):(\\d\\d(?:\\.\\d+)?)\\]");
     private static final Pattern WORD_STAMP = Pattern.compile("<\\d+:\\d\\d(?:\\.\\d+)?>");
     private static final Pattern OFFSET = Pattern.compile("\\[offset:\\s*([+-]?\\d+)\\]");
@@ -79,8 +80,9 @@ final class Lyrics {
         return Math.max(0, Math.min(1, position * 3f / times[0] - dot));
     }
 
-    /** The line being sung at this time; -1 before the first. */
+    /** The line being sung at this time; -1 while counting down to the first. */
     int index(long position) {
+        if (times[0] < SHORTEST_COUNTDOWN_MS && position < times[0]) return 0;
         int low = 0, high = times.length;
         while (low < high) {
             int middle = (low + high) / 2;

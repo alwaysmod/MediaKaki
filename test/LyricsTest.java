@@ -58,6 +58,10 @@ public final class LyricsTest {
         check(intro.dot(2, 30000) == 1 && intro.dot(2, 99000) == 1, "all lit at the first words");
         check(Lyrics.parse("[00:00.00]a").dot(0, 0) == 1, "no intro");
 
+        Lyrics at = Lyrics.parse("[00:00.06]a\n[00:05.00]b");
+        check(at.index(0) == 0, "too little intro to count down: the first line from the start");
+        check(Lyrics.parse("[00:01.99]a").index(0) == 0, "just under two seconds");
+
         java.io.ByteArrayOutputStream packed = new java.io.ByteArrayOutputStream();
         try (java.util.zip.GZIPOutputStream out = new java.util.zip.GZIPOutputStream(packed)) {
             out.write("晴天 line".getBytes("UTF-8"));
