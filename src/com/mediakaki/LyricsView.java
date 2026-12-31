@@ -2,6 +2,7 @@ package com.mediakaki;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -101,24 +102,39 @@ final class LyricsView extends View {
         return index < lyrics.size() ? lyrics.text(index) : "";
     }
 
-    /** The countdown before the first line: grey dots that fill with the cover's colours. */
+    /**
+     * The countdown before the first line: grey dots that fill with the cover's colours. Each is
+     * one circle with a hard-edged gradient; clipped text lit all three as a fill started.
+     */
     private void dots(Canvas canvas, long now, float top, float size, float alpha) {
         paint.setTextSize(size * density);
-        float baseline = baseline(top), width = paint.measureText(WAITING);
-        small(canvas, WAITING, top, size, Ui.ink(.35f * alpha));
         paint.getTextBounds(WAITING, 0, 1, dot);
-        paint.setColor(Math.round(alpha * 255) << 24 | 0xFFFFFF);
-        paint.setShader(new LinearGradient(0, 0, width, 0, first, second, Shader.TileMode.CLAMP));
+        float baseline = baseline(top), width = paint.measureText(WAITING);
+        float radius = dot.width() / 2f, y = baseline + dot.exactCenterY();
+        int grey = Ui.ink(.35f * alpha);
+        paint.setColor(-1);
         for (int i = 0; i < 3; i++) {
+            float x = paint.measureText(WAITING, 0, 2 * i) + dot.exactCenterX();
             float part = lyrics.dot(i, now);
             if (!animations) part = part > 0 ? 1 : 0;
-            if (part == 0) continue;
-            float left = paint.measureText(WAITING, 0, 2 * i) + dot.left;
-            canvas.save();
-            canvas.clipRect(left, 0, left + dot.width() * part, getHeight());
-            canvas.drawText(WAITING, 0, baseline, paint);
-            canvas.restore();
+            int from = faded(mix(first, second, (x - radius) / width), alpha);
+            int to = faded(mix(first, second, (x + radius) / width), alpha);
+            paint.setShader(new LinearGradient(x - radius, 0, x + radius, 0,
+                    new int[] {from, to, grey, grey}, new float[] {0, part, part, 1},
+                    Shader.TileMode.CLAMP));
+            canvas.drawCircle(x, y, radius, paint);
         }
+    }
+
+    private static int mix(int from, int to, float part) {
+        return Color.rgb(
+                Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * part),
+                Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * part),
+                Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * part));
+    }
+
+    private static int faded(int color, float alpha) {
+        return color & 0x00FFFFFF | Math.round(alpha * 255) << 24;
     }
 
     /** Song time until the dots look different: the next pixel, or without animation the next dot. */
