@@ -22,6 +22,9 @@ public final class LyricsTest {
         check(Lyrics.parse("just words\n[ar:someone]") == null, "no timing is no lyrics");
         check(Lyrics.parse(null) == null, "nothing");
 
+        check(Lyrics.parse("[00:01.00] <00:01.00>Hi <00:01.50> you<01:02>").text(0)
+                .equals("Hi you"), "word times are not words");
+
         // The credits some services put in the first lines are not sung.
         Lyrics credits = Lyrics.parse("[00:00.00]作词 : A\n[00:01.00]作曲：B\n[00:02.00]编曲 : C\n"
                 + "[00:09.00]words");

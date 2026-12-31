@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /** Turns the widget on and off, asks for its permissions and picks the apps it shows. */
 public class MainActivity extends Activity {
@@ -294,6 +295,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         away = false;
+        MediaListener.nudge();  // A permission may have been granted.
         askPermission();  // Also on returning from a permission screen.
         updater.resume();
     }
@@ -349,7 +351,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void ask(String permission, String title, String why, Runnable allow) {
+    private void ask(String permission, String title, String why, BooleanSupplier allow) {
         // Android 13 and newer may grey out the switch for an app installed from a file.
         if (Build.VERSION.SDK_INT >= 33 && !permission.equals(POSTING)) {
             why += "\n\nIf the switch is greyed out, open this app's info page, then "
@@ -358,7 +360,11 @@ public class MainActivity extends Activity {
         prompt = new AlertDialog.Builder(this)
                 .setTitle("Allow: " + title)
                 .setMessage(why)
-                .setPositiveButton("Allow", (d, which) -> allow.run())
+                .setPositiveButton("Allow", (d, which) -> {
+                    if (allow.getAsBoolean()) return;
+                    skipped.add(permission);  // There is no way to grant it from here.
+                    getWindow().getDecorView().post(this::askPermission);
+                })
                 .setNegativeButton("Not now", (d, which) -> d.cancel())
                 .setOnCancelListener(d -> {
                     skipped.add(permission);
@@ -369,20 +375,28 @@ public class MainActivity extends Activity {
     }
 
     /** Android 13 and newer can ask in place, until the user has said no. */
-    private void allowPosting() {
+    private boolean allowPosting() {
         if (Build.VERSION.SDK_INT >= 33 && (!prefs.getBoolean("asked", false)
                 || shouldShowRequestPermissionRationale(POSTING))) {
             prefs.edit().putBoolean("asked", true).apply();
             requestPermissions(new String[] {POSTING}, 0);
+            return true;
         } else {
-            open(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            return open(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
         }
     }
 
-    private void open(Intent settings) {
-        away = true;
-        startActivity(settings);
+    /** Whether the device has that settings screen; some car units leave them out. */
+    private boolean open(Intent settings) {
+        try {
+            startActivity(settings);
+            away = true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "This device has no settings screen for that.",
+                    Toast.LENGTH_LONG).show();
+        }
+        return away;
     }
 
     @Override

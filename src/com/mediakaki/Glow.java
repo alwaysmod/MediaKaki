@@ -22,7 +22,7 @@ final class Glow extends View {
     private static final int FADE_MS = 400;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Bitmap[] streaks = new Bitmap[LENGTHS.length];
+    private final Streaks streaks;
     private final float disc;  // The disc's radius in pixels.
     private int first = Ui.CYAN, second = Ui.VIOLET;
     private boolean playing;
@@ -38,44 +38,70 @@ final class Glow extends View {
         }
     };
 
+    /** The painted streaks, each cut to what it lights up. */
+    private static final class Streaks {
+        final float disc;
+        final int size;  // The whole ring's width.
+        final Bitmap[] pictures = new Bitmap[LENGTHS.length];
+        final int[] lefts = new int[LENGTHS.length];  // How far each is in from the ring's left.
+
+        Streaks(float disc) {
+            this.disc = disc;
+            size = (int) Math.ceil(2 * (disc + OUTSIDE * disc / RADIUS));
+            for (int i = 0; i < pictures.length; i++) pictures[i] = paint(i);
+        }
+
+        /** Turns; the length is where it has about half faded. */
+        private static float spread(float length) {
+            return length / 2.5f;
+        }
+
+        /**
+         * One streak centred on the top of the circle, as transparency only: a bright line on the
+         * disc's edge with a soft bloom, both thinning towards the ends.
+         */
+        private Bitmap paint(int i) {
+            float unit = disc / RADIUS, spread = spread(LENGTHS[i]);
+            float inner = disc - INSIDE * unit, outer = disc + OUTSIDE * unit;
+            double reach = Math.min(.5, 3 * spread) * 2 * Math.PI;
+            int height = (int) Math.ceil(outer - inner * Math.cos(reach));
+            height = Math.max(1, Math.min(size, height));
+            if (reach < Math.PI / 2) {
+                lefts[i] = Math.max(0, (int) (size / 2f - outer * Math.sin(reach)) - 1);
+            }
+            int width = size - 2 * lefts[i];
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8);
+            int stride = bitmap.getRowBytes();
+            byte[] pixels = new byte[stride * height];
+            for (int row = 0; row < height; row++) {
+                for (int column = 0; column < width; column++) {
+                    float x = column + lefts[i] + .5f - size / 2f, y = row + .5f - size / 2f;
+                    float square = x * x + y * y;  // Most are outside the ring: skip those fast.
+                    if (square <= inner * inner || square >= outer * outer) continue;
+                    float d = ((float) Math.sqrt(square) - disc) / unit;
+                    double turns = Math.atan2(x, -y) / (2 * Math.PI) / spread;
+                    double along = Math.exp(-turns * turns / 2);
+                    double line = Math.exp(-d * d / (d < 0 ? 2.6 : 3.2));
+                    double bloom = Math.exp(-d * d / (d < 0 ? 10 : 30));
+                    double edge = Math.min(1, Math.min(d + INSIDE, OUTSIDE - d) / 3);
+                    double a = along * (line + .5 * along * bloom) * edge;
+                    pixels[row * stride + column] =
+                            (byte) Math.round(255 * Math.max(0, Math.min(1, a)));
+                }
+            }
+            bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(pixels));
+            return bitmap;
+        }
+    }
+
+    private static Streaks last;  // Kept for the next time the widget opens.
+
     Glow(Context context, float discRadius) {
         super(context);
         disc = discRadius;
         setAlpha(0);
-        for (int i = 0; i < streaks.length; i++) streaks[i] = streak(LENGTHS[i]);
-    }
-
-    /**
-     * One streak centred on the top of the circle, as transparency only: a bright line on the
-     * disc's edge with a soft bloom, both thinning towards the ends. As wide as the whole ring,
-     * and only as tall as the streak reaches.
-     */
-    private Bitmap streak(float length) {
-        float unit = disc / RADIUS, outer = disc + OUTSIDE * unit;
-        float spread = length / 2.5f;  // Turns; the length is where it has about half faded.
-        double reach = Math.min(.5, 3 * spread) * 2 * Math.PI;
-        int size = (int) Math.ceil(2 * outer);
-        int height = (int) Math.ceil(outer - (disc - INSIDE * unit) * Math.cos(reach));
-        height = Math.max(1, Math.min(size, height));
-        Bitmap bitmap = Bitmap.createBitmap(size, height, Bitmap.Config.ALPHA_8);
-        int stride = bitmap.getRowBytes();
-        byte[] pixels = new byte[stride * height];
-        for (int row = 0; row < height; row++) {
-            for (int column = 0; column < size; column++) {
-                float x = column + .5f - size / 2f, y = row + .5f - size / 2f;
-                float d = ((float) Math.hypot(x, y) - disc) / unit;
-                if (d <= -INSIDE || d >= OUTSIDE) continue;
-                double turns = Math.atan2(x, -y) / (2 * Math.PI) / spread;
-                double along = Math.exp(-turns * turns / 2);
-                double line = Math.exp(-d * d / (d < 0 ? 2.6 : 3.2));
-                double bloom = Math.exp(-d * d / (d < 0 ? 10 : 30));
-                double edge = Math.min(1, Math.min(d + INSIDE, OUTSIDE - d) / 3);
-                double a = along * (line + .5 * along * bloom) * edge;
-                pixels[row * stride + column] = (byte) Math.round(255 * Math.min(1, a));
-            }
-        }
-        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(pixels));
-        return bitmap;
+        if (last == null || last.disc != discRadius) last = new Streaks(discRadius);
+        streaks = last;
     }
 
     /** The cover's two colours, made vivid: a thin line of pale colour looks white. */
@@ -151,9 +177,8 @@ final class Glow extends View {
             if (part <= .01f) continue;
             paint.setColor(color);
             paint.setAlpha(Math.round(255 * part));
-            Bitmap streak = streaks[i + k];
-            float left = middle - streak.getWidth() / 2f;
-            canvas.drawBitmap(streak, left, left, paint);
+            float top = middle - streaks.size / 2f;
+            canvas.drawBitmap(streaks.pictures[i + k], top + streaks.lefts[i + k], top, paint);
         }
         canvas.restoreToCount(saved);
     }

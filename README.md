@@ -66,6 +66,9 @@ You need Linux on x86-64, JDK 17 or newer, Python 3 and curl.
     ./fetch-toolchain.sh   # once: downloads the build tools
     ./build.sh             # runs the tests, produces build/MediaKaki.apk
 
+The fonts in `assets/fonts` are cut down to Latin letters with `trim-fonts.py`; Android's own fonts
+cover everything else.
+
 The Android SDK tools are under
 [Google's SDK licence](https://developer.android.com/studio/terms). `release.keystore` is created on
 the first build. Keep it, or devices will refuse your updates.

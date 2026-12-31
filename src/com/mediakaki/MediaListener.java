@@ -14,7 +14,9 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.media.MediaMetadata;
+import android.hardware.display.DisplayManager;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Handler;
@@ -23,6 +25,7 @@ import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+import android.view.Display;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,15 +41,66 @@ public class MediaListener extends NotificationListenerService implements Overla
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final WidgetState state = new WidgetState();
-    private final Map<MediaController, MediaController.Callback> watched = new HashMap<>();
-    private final List<MediaController> controllers = new ArrayList<>();
+    private final Map<MediaSession.Token, Player> watched = new HashMap<>();
+    private final List<Player> players = new ArrayList<>();  // In the system's priority order.
 
     private SharedPreferences prefs;
     private Overlay widget;
     private MediaSessionManager sessions;
     private LyricsFinder finder;
-    private MediaController current;
+    private Player current;
     private boolean connected;
+    private boolean awake = true;  // Whether the screen is on.
+    private static MediaListener running;
+
+    /**
+     * One media session and what it last said. Asking the system each time would copy the cover
+     * over from it each time.
+     */
+    private final class Player extends MediaController.Callback {
+        final MediaController controller;
+        final String app;
+        final Timeline timeline = new Timeline();
+        MediaMetadata metadata;
+        PlaybackState playback;
+        String name;  // The app's, with its icon; read when first shown.
+        Drawable icon;
+        Bitmap noticeArt;  // The cover in its notification, and whether that has been read.
+        boolean noticeRead;
+
+        Player(MediaController controller) {
+            this.controller = controller;
+            app = controller.getPackageName();
+            controller.registerCallback(this, main);
+            metadata = controller.getMetadata();
+            playback = controller.getPlaybackState();
+        }
+
+        @Override public void onPlaybackStateChanged(PlaybackState s) {
+            playback = s;
+            soon();
+        }
+
+        @Override public void onMetadataChanged(MediaMetadata m) {
+            metadata = m;
+            soon();
+        }
+
+        @Override public void onSessionDestroyed() {
+            metadata = null;
+            playback = null;
+            soon();
+        }
+
+        String song() {
+            return title(metadata) + '\n' + artist(metadata);
+        }
+
+        void moveOn() {
+            timeline.update(song(), rate(playback) != 0, position(playback), metadata == null ? 0
+                    : metadata.getLong(MediaMetadata.METADATA_KEY_DURATION));
+        }
+    }
 
     private final MediaSessionManager.OnActiveSessionsChangedListener changed = this::watch;
     private final SharedPreferences.OnSharedPreferenceChangeListener settings = (p, key) -> {
@@ -81,12 +135,35 @@ public class MediaListener extends NotificationListenerService implements Overla
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (current == null || !widget.isShown()) return;
-            PlaybackState playback = current.getPlaybackState();
-            widget.setProgress(position(current.getMetadata(), playback),
-                    duration(current.getMetadata()));
+            current.moveOn();
+            widget.setProgress(current.timeline.position, current.timeline.duration,
+                    rate(current.playback));
             main.postDelayed(this, 500);
         }
     };
+
+    private final DisplayManager.DisplayListener screen = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { }
+        @Override public void onDisplayRemoved(int id) { }
+        @Override public void onDisplayChanged(int id) {
+            if (id != Display.DEFAULT_DISPLAY) return;
+            widget.screenChanged();  // The new size may not be known yet at onConfigurationChanged.
+            if (screenOn() == awake) return;
+            awake = !awake;
+            widget.setAwake(awake);
+            refresh();
+        }
+    };
+
+    private boolean screenOn() {
+        Display d = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        return d == null || d.getState() != Display.STATE_OFF;
+    }
+
+    /** Looks again, for when a permission may have been granted. */
+    static void nudge() {
+        if (running != null) running.refresh();
+    }
 
     @Override
     public void onListenerConnected() {
@@ -96,7 +173,11 @@ public class MediaListener extends NotificationListenerService implements Overla
             return;
         }
         connected = true;
+        running = this;
         widget = new Overlay(this, this);
+        awake = screenOn();
+        widget.setAwake(awake);
+        getSystemService(DisplayManager.class).registerDisplayListener(screen, main);
         finder = new LyricsFinder(this, this::refresh);
         prefs.registerOnSharedPreferenceChangeListener(settings);
         sessions = getSystemService(MediaSessionManager.class);
@@ -121,62 +202,70 @@ public class MediaListener extends NotificationListenerService implements Overla
     private void disconnect() {
         if (!connected) return;
         connected = false;
+        running = null;
+        getSystemService(DisplayManager.class).unregisterDisplayListener(screen);
         sessions.removeOnActiveSessionsChangedListener(changed);
         prefs.unregisterOnSharedPreferenceChangeListener(settings);
         watch(new ArrayList<>());
         main.removeCallbacksAndMessages(null);
         finder.close();
         widget.hideNow();
+        credit(null);
         Notice.remove(this);
     }
 
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        if (connected) widget.settle();
+        if (connected) widget.screenChanged();
     }
 
     /** Some apps put the cover only in their notification, which may arrive after the track. */
     @Override
     public void onNotificationPosted(StatusBarNotification posted) {
-        if (connected && current != null && posted.getPackageName().equals(current.getPackageName())
-                && art(current.getMetadata()) == null) {
-            main.post(later);
+        if (!connected) return;
+        for (Player p : players) {
+            if (p.app.equals(posted.getPackageName())) p.noticeRead = false;
+        }
+        if (current != null && posted.getPackageName().equals(current.app)
+                && art(current.metadata) == null) {
+            soon();
         }
     }
 
+    /** Once for changes that come together, such as a new track and its state. */
+    private void soon() {
+        main.removeCallbacks(later);
+        main.post(later);
+    }
+
     private void watch(List<MediaController> active) {
-        for (Map.Entry<MediaController, MediaController.Callback> e : watched.entrySet()) {
-            e.getKey().unregisterCallback(e.getValue());
-        }
+        Map<MediaSession.Token, Player> before = new HashMap<>(watched);
         watched.clear();
-        controllers.clear();
-        if (active != null) controllers.addAll(active);
-        for (MediaController c : controllers) {
-            MediaController.Callback callback = new MediaController.Callback() {
-                @Override public void onPlaybackStateChanged(PlaybackState s) { refresh(); }
-                @Override public void onMetadataChanged(MediaMetadata m) { refresh(); }
-                @Override public void onSessionDestroyed() { refresh(); }
-            };
-            c.registerCallback(callback, main);
-            watched.put(c, callback);
-            Settings.see(prefs, c.getPackageName());
+        players.clear();
+        if (active != null) {
+            for (MediaController c : active) {
+                Player p = before.remove(c.getSessionToken());
+                if (p == null) p = new Player(c);
+                watched.put(c.getSessionToken(), p);
+                players.add(p);
+                Settings.see(prefs, p.app);
+            }
         }
+        for (Player gone : before.values()) gone.controller.unregisterCallback(gone);
         if (connected) refresh();
     }
 
     private void refresh() {
         if (!connected) return;
         List<WidgetState.Session> list = new ArrayList<>();
-        Map<WidgetState.Session, MediaController> of = new HashMap<>();
-        for (MediaController c : controllers) {
-            if (!Settings.shows(prefs, c.getPackageName())) continue;
-            String title = title(c.getMetadata());
-            if (title.isEmpty()) continue;
-            WidgetState.Session s = new WidgetState.Session(c.getPackageName(),
-                    title + '\n' + artist(c.getMetadata()), playing(c.getPlaybackState()));
-            list.add(s);
-            of.put(s, c);
+        Map<WidgetState.Session, Player> of = new HashMap<>();
+        for (Player p : players) {
+            if (!Settings.shows(prefs, p.app) || title(p.metadata).isEmpty()) continue;
+            WidgetState.Session session =
+                    new WidgetState.Session(p.app, p.song(), playing(p.playback));
+            list.add(session);
+            of.put(session, p);
         }
         current = of.get(state.update(list));
 
@@ -186,6 +275,7 @@ public class MediaListener extends NotificationListenerService implements Overla
         if (current == null || !prefs.getBoolean(Settings.SHOW, true)
                 || !android.provider.Settings.canDrawOverlays(this)) {
             widget.hide();
+            credit(null);
             return;
         }
         try {
@@ -195,7 +285,7 @@ public class MediaListener extends NotificationListenerService implements Overla
             Log.w("MediaKaki", "Could not show the widget", e);
             return;
         }
-        if (playing(current.getPlaybackState())) tick.run();
+        if (awake && playing(current.playback)) main.postDelayed(tick, 500);
     }
 
     // Reading a session
@@ -246,48 +336,36 @@ public class MediaListener extends NotificationListenerService implements Overla
         return null;
     }
 
-    /** RadioKaki streams live and reports the song's clock time instead. */
-    private static long duration(MediaMetadata m) {
-        if (m == null) return 0;
-        long d = m.getLong(MediaMetadata.METADATA_KEY_DURATION);
-        return d > 0 ? d : m.getLong("com.radiokaki.DURATION");
+    /** How fast the song is moving: not at all while it is paused or loading. */
+    private static float rate(PlaybackState s) {
+        return s != null && s.getState() == PlaybackState.STATE_PLAYING ? s.getPlaybackSpeed() : 0;
     }
 
-    private static long position(MediaMetadata m, PlaybackState s) {
-        long start = m == null ? 0 : m.getLong("com.radiokaki.START");
-        if (start > 0) return System.currentTimeMillis() - start;
-        if (s == null || s.getPosition() < 0) return 0;
+    /** Below 0 if the app does not say. */
+    private static long position(PlaybackState s) {
+        if (s == null || s.getPosition() < 0) return -1;
         long position = s.getPosition();
-        if (s.getState() == PlaybackState.STATE_PLAYING && s.getLastPositionUpdateTime() > 0) {
+        if (rate(s) != 0 && s.getLastPositionUpdateTime() > 0) {
             position += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime())
                     * s.getPlaybackSpeed());
         }
-        return position;
+        return Math.max(0, position);
     }
 
-    private Overlay.Track track(MediaController c) {
-        MediaMetadata m = c.getMetadata();
-        PlaybackState s = c.getPlaybackState();
-        String app = c.getPackageName();
+    private Overlay.Track track(Player p) {
+        MediaMetadata m = p.metadata;
+        p.moveOn();
         Overlay.Track t = new Overlay.Track();
         t.title = title(m);
         t.artist = artist(m);
-        t.playing = playing(s);
-        t.position = position(m, s);
-        t.duration = duration(m);
-        // Without a position there is no progress to draw.
-        if (s == null || (s.getPosition() < 0 && m.getLong("com.radiokaki.START") <= 0)) {
-            t.duration = 0;
-        }
-        PackageManager packages = getPackageManager();
-        try {
-            ApplicationInfo info = packages.getApplicationInfo(app, 0);
-            t.source = packages.getApplicationLabel(info).toString();
-            t.icon = packages.getApplicationIcon(info);
-        } catch (PackageManager.NameNotFoundException e) {
-            t.source = app;
-        }
-        if (RADIOKAKI.equals(app)) {
+        t.playing = playing(p.playback);
+        t.position = p.timeline.position;
+        t.duration = p.timeline.duration;
+        t.rate = rate(p.playback);
+        if (p.name == null) describe(p);
+        t.source = p.name;
+        t.icon = p.icon;
+        if (RADIOKAKI.equals(p.app)) {
             // The album field carries the station's name.
             String station = first(m, MediaMetadata.METADATA_KEY_ALBUM);
             if (!station.isEmpty()) t.source = station;
@@ -306,9 +384,26 @@ public class MediaListener extends NotificationListenerService implements Overla
         }
         credit(source == null ? null : "Lyrics for \u201c" + t.title + "\u201d via " + source);
         t.art = art(m);
-        if (t.art == null) t.art = notificationArt(app);
+        if (t.art == null) {
+            if (!p.noticeRead) {
+                p.noticeArt = notificationArt(p.app);
+                p.noticeRead = true;
+            }
+            t.art = p.noticeArt;
+        }
         if (t.art == null && t.icon != null) t.art = draw(t.icon);
         return t;
+    }
+
+    private void describe(Player p) {
+        PackageManager packages = getPackageManager();
+        try {
+            ApplicationInfo info = packages.getApplicationInfo(p.app, 0);
+            p.icon = packages.getApplicationIcon(info);
+            p.name = packages.getApplicationLabel(info).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            p.name = p.app;
+        }
     }
 
     private void credit(String line) {
@@ -355,27 +450,27 @@ public class MediaListener extends NotificationListenerService implements Overla
     @Override
     public void toggle() {
         if (current == null) return;
-        if (playing(current.getPlaybackState())) current.getTransportControls().pause();
-        else current.getTransportControls().play();
+        if (playing(current.playback)) current.controller.getTransportControls().pause();
+        else current.controller.getTransportControls().play();
     }
 
     @Override
     public void skip(int step) {
         if (current == null) return;
-        if (step > 0) current.getTransportControls().skipToNext();
-        else current.getTransportControls().skipToPrevious();
+        if (step > 0) current.controller.getTransportControls().skipToNext();
+        else current.controller.getTransportControls().skipToPrevious();
     }
 
     @Override
     public void openApp() {
         if (current == null) return;
-        Intent app = getPackageManager().getLaunchIntentForPackage(current.getPackageName());
+        Intent app = getPackageManager().getLaunchIntentForPackage(current.app);
         if (app == null) return;
         try {
             // Allowed from the background because the app may draw over others.
             startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {
-            Log.w("MediaKaki", "Could not open " + current.getPackageName(), e);
+            Log.w("MediaKaki", "Could not open " + current.app, e);
         }
     }
 

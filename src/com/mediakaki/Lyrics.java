@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 /** A song's timed lines, and the rules for telling whether a copy is for this song. */
 final class Lyrics {
     private static final Pattern STAMP = Pattern.compile("\\[(\\d+):(\\d\\d(?:\\.\\d+)?)\\]");
+    private static final Pattern WORD_STAMP = Pattern.compile("<\\d+:\\d\\d(?:\\.\\d+)?>");
     private static final Pattern OFFSET = Pattern.compile("\\[offset:\\s*([+-]?\\d+)\\]");
     /** Who wrote and arranged it, which some services time like sung lines. */
     private static final Pattern CREDIT = Pattern.compile(
@@ -50,7 +51,8 @@ final class Lyrics {
                         + Math.round(Double.parseDouble(stamp.group(2)) * 1000));
                 end = stamp.end();
             }
-            String text = line.substring(end).trim();
+            String text = WORD_STAMP.matcher(line.substring(end)).replaceAll("")
+                    .replaceAll(" {2,}", " ").trim();
             if (at.isEmpty() || text.isEmpty() || CREDIT.matcher(text).matches()) continue;
             for (long time : at) order.add(new long[] {Math.max(0, time - offset), lines.size()});
             lines.add(text);

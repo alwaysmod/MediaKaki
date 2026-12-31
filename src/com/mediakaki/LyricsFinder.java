@@ -77,6 +77,10 @@ final class LyricsFinder {
                 if (answer == null) return;
                 known.put(song, answer);
                 found.run();
+                if (answer.retryAt != Long.MAX_VALUE) {  // Nothing else may ask again.
+                    main.removeCallbacks(found);
+                    main.postDelayed(found, RETRY_MS);
+                }
             });
         });
         return null;
@@ -223,8 +227,13 @@ final class LyricsFinder {
 
     private void write(File file, String text) {
         folder.mkdirs();
-        try (OutputStream out = new FileOutputStream(file)) {
-            out.write(text.getBytes(StandardCharsets.UTF_8));
+        // Under another name until complete, or half a song could be kept for good.
+        File part = new File(folder, "part");
+        try {
+            try (OutputStream out = new FileOutputStream(part)) {
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+            }
+            if (!part.renameTo(file)) throw new IOException("Could not rename");
         } catch (IOException e) {
             Log.w("MediaKaki", "Could not keep the lyrics", e);
         }

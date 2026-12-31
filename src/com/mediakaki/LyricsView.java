@@ -23,7 +23,8 @@ final class LyricsView extends View {
     private Lyrics lyrics;
     private int first = Ui.CYAN, second = Ui.VIOLET;
     private long position, at, movedAt;
-    private boolean playing, animations = true;
+    private float rate;  // How fast the song is moving; 0 while it stands still.
+    private boolean animations = true, sweeping;
     private int line = -2;  // Which was current when last drawn.
 
     LyricsView(Context context, Ui ui) {
@@ -40,9 +41,9 @@ final class LyricsView extends View {
         invalidate();
     }
 
-    void sync(long position, boolean playing) {
+    void sync(long position, float rate) {
         this.position = position;
-        this.playing = playing;
+        this.rate = rate;
         at = SystemClock.uptimeMillis();
         invalidate();
     }
@@ -61,7 +62,7 @@ final class LyricsView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         if (lyrics == null) return;
-        long now = playing ? position + Math.max(0, SystemClock.uptimeMillis() - at) : position;
+        long now = position + (long) (Math.max(0, SystemClock.uptimeMillis() - at) * rate);
         int current = lyrics.index(now);
         if (current != line) {
             // Only the step to the next line moves; a seek just shows the new place.
@@ -79,10 +80,11 @@ final class LyricsView extends View {
         boolean over = draw(canvas, current, now, up, SMALL + (BIG - SMALL) * eased);
         small(canvas, words(current + 1), up + row, SMALL, Ui.ink(.42f));
 
-        if (moved < 1 || playing && (animations || over)) {
+        if (moved < 1 || rate > 0 && sweeping && (animations || over)) {
             postInvalidateOnAnimation();
-        } else if (playing && current + 1 < lyrics.size()) {
-            postInvalidateDelayed(Math.max(30, lyrics.time(current + 1) - now));
+        } else if (rate > 0 && current + 1 < lyrics.size()) {
+            // Fully lit: nothing changes until the next line.
+            postInvalidateDelayed(Math.max(10, (long) ((lyrics.time(current + 1) - now) / rate)));
         }
     }
 
@@ -139,6 +141,7 @@ final class LyricsView extends View {
             canvas.drawText(text, -scroll, baseline, paint);
             canvas.restore();
         }
-        return over > 0 && part < 1;
+        sweeping = current >= 0 && part < 1;
+        return over > 0;
     }
 }

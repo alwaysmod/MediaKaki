@@ -6,6 +6,7 @@ import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -66,6 +67,7 @@ final class Overlay {
         boolean playing;
         boolean placeholder;  // A station's logo and name, while the song is not yet known.
         long position, duration;  // Milliseconds; no progress bar when duration is 0.
+        float rate;  // How fast the song is moving; 0 while paused or loading.
         boolean lyricsOn;  // Whether the user wants lyrics.
         Lyrics lyrics;  // Null while looking, or if there are none.
     }
@@ -108,6 +110,8 @@ final class Overlay {
     private Track shown;  // What the widget last got.
     private boolean wordsLeaving, flipping;
     private boolean animations;  // Off, everything but long titles changes at once.
+    private boolean awake = true;  // Off with the screen.
+    private long shownElapsed, shownTotal;  // In seconds; -1 before the first.
     private long rollEnds;
     private int step;  // Which way the last skip on the widget went, and when.
     private long stepAt;
@@ -116,6 +120,7 @@ final class Overlay {
     private WindowManager windows;
     private Frame frame;
     private WindowManager.LayoutParams params;
+    private int screenWidth, screenHeight;  // When the widget was last put in its place.
     private Ui ui;
     private Disc disc;
     private ImageView sourceIcon;
@@ -128,6 +133,7 @@ final class Overlay {
     private LyricsView lines;
     private Flight flight;
     private boolean lyricsShown;
+    private final Runnable refit = this::fit;
     private final Runnable raise = () -> showLyrics(wantsLyrics(), animations);
 
     Overlay(Context service, Host host) {
@@ -161,6 +167,7 @@ final class Overlay {
         endSwap();
         words.animate().cancel();
         frame.removeCallbacks(raise);
+        frame.removeCallbacks(refit);
         flight.cancel();
         lines.animate().cancel();
         disc.stop();
@@ -235,13 +242,9 @@ final class Overlay {
         frame = new Frame(context);
         frame.addView(build());
 
-        DisplayMetrics screen = screen();
         SharedPreferences p = Settings.of(service);
         animations = p.getBoolean(Settings.ANIMATE, true);
-        int width = p.getInt("width", car(screen) ? CAR_WIDTH : defaultWidth(screen));
-        int height = p.getInt("height",
-                car(screen) ? CAR_HEIGHT : Math.round(width / DEFAULT_SHAPE));
-        params = new WindowManager.LayoutParams(width, height,
+        params = new WindowManager.LayoutParams(0, 0,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -249,16 +252,19 @@ final class Overlay {
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = p.getInt("x", sideX(screen, width));
-        params.y = p.getInt("y", car(screen) ? CAR_Y : screen.heightPixels - height - ui.dp(64));
         if (Build.VERSION.SDK_INT >= 28) {
             params.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
-        keepOnScreen();
+        settle();
         setPresence(animations ? 0 : 1);
         if (!animations) turn.setRotation(0);  // Opening turns the disc; still, it stands upright.
-        windows.addView(frame, params);
+        try {
+            windows.addView(frame, params);
+        } catch (RuntimeException e) {
+            frame = null;  // So that it is tried again.
+            throw e;
+        }
         if (animations) animatePresence(1, OPEN_MS);
     }
 
@@ -276,9 +282,7 @@ final class Overlay {
         return m;
     }
 
-    /** Also after the screen rotates. */
-    void keepOnScreen() {
-        if (params == null) return;
+    private void keepOnScreen() {
         DisplayMetrics screen = screen();
         params.width = Math.min(params.width, screen.widthPixels);
         params.x = Math.max(0, Math.min(params.x, screen.widthPixels - params.width));
@@ -293,10 +297,46 @@ final class Overlay {
                 car ? CAR_RIGHT_GAP : ui.dp(16));
     }
 
-    /** After the side is chosen or the screen rotates; a dragged place stays. */
+    /**
+     * Whatever changed about the screen. The new size reaches the widget's window at some moment
+     * after the news of it, so look again a little later.
+     */
+    void screenChanged() {
+        if (frame == null) return;
+        fit();
+        frame.removeCallbacks(refit);
+        frame.postDelayed(refit, 700);
+    }
+
+    /** Only another size, as after rotating, moves the widget. */
+    private void fit() {
+        if (frame == null) return;
+        DisplayMetrics screen = screen();
+        if (screen.widthPixels != screenWidth || screen.heightPixels != screenHeight) settle();
+    }
+
+    /**
+     * Puts the widget where it was dragged, or at its starting place, at its size: also after the
+     * side is chosen or the screen rotates. What does not fit this way round is not remembered, so
+     * rotating back brings it back.
+     */
     void settle() {
-        if (params == null) return;
-        if (!Settings.of(service).contains("x")) params.x = sideX(screen(), params.width);
+        if (frame == null) return;
+        SharedPreferences p = Settings.of(service);
+        DisplayMetrics screen = screen();
+        screenWidth = screen.widthPixels;
+        screenHeight = screen.heightPixels;
+        boolean car = car(screen);
+        int width = p.getInt("width", car ? CAR_WIDTH : defaultWidth(screen));
+        int height = p.getInt("height", car ? CAR_HEIGHT : Math.round(width / DEFAULT_SHAPE));
+        if (width > screen.widthPixels) {
+            height = Math.round((float) height * screen.widthPixels / width);
+            width = screen.widthPixels;
+        }
+        params.width = width;
+        params.height = height;
+        params.x = p.getInt("x", sideX(screen, width));
+        params.y = p.getInt("y", car ? CAR_Y : screen.heightPixels - height - ui.dp(64));
         keepOnScreen();
     }
 
@@ -305,18 +345,15 @@ final class Overlay {
         SharedPreferences.Editor edit = Settings.of(service).edit();
         Settings.forgetPosition(edit);
         edit.apply();
-        DisplayMetrics screen = screen();
-        boolean car = car(screen);
-        params.width = car ? CAR_WIDTH : defaultWidth(screen);
-        params.height = car ? CAR_HEIGHT : Math.round(params.width / DEFAULT_SHAPE);
-        params.x = sideX(screen, params.width);
-        params.y = car ? CAR_Y : screen.heightPixels - params.height - ui.dp(64);
-        keepOnScreen();
+        settle();
     }
 
-    private void remember() {
-        Settings.of(service).edit().putInt("x", params.x).putInt("y", params.y)
-                .putInt("width", params.width).putInt("height", params.height).apply();
+    private void remember(boolean resized) {
+        SharedPreferences.Editor edit = Settings.of(service).edit()
+                .putInt("x", params.x).putInt("y", params.y);
+        // Only then: it may be smaller for now, to fit the screen this way round.
+        if (resized) edit.putInt("width", params.width).putInt("height", params.height);
+        edit.apply();
     }
 
     /** After the choice in the app changes. */
@@ -325,9 +362,26 @@ final class Overlay {
         animations = on;
         if (!on) still();
         if (shown == null) return;
-        disc.setSpinning(on && shown.playing);
-        glow.setPlaying(on && shown.playing);
+        spin();
         lines.setAnimations(on);
+    }
+
+    private void spin() {
+        boolean on = animations && awake && shown.playing;
+        disc.setSpinning(on);
+        glow.setPlaying(on);
+    }
+
+    /** With the screen off nothing is drawn, but the animations would still be worked out. */
+    void setAwake(boolean on) {
+        awake = on;
+        if (frame == null || shown == null) return;
+        if (on) {
+            spin();
+        } else {
+            disc.stop();
+            glow.stop();
+        }
     }
 
     /** Ends whatever is moving, where it would have ended. */
@@ -477,6 +531,7 @@ final class Overlay {
         body.addView(new View(context), new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
 
         LinearLayout line = ui.row();
+        shownElapsed = shownTotal = -1;
         elapsed = ui.text(ui.semibold, 13, Ui.ink(.62f));
         line.addView(elapsed);
         progress = new Ui.Progress(context);
@@ -597,14 +652,13 @@ final class Overlay {
         }
         lyrics(track, before, newTitle);
         if (!flipping) disc.setImage(track.art);  // Otherwise it changes half way round.
-        disc.setSpinning(animations && track.playing);
-        glow.setPlaying(animations && track.playing);
+        spin();
         if (before == null || before.playing != track.playing) {
             settle(track.playing, animations && before != null);
         }
         if (!flipping) recolour(track.art, animations && before != null);
         play.setImageResource(track.playing ? R.drawable.ic_pause : R.drawable.ic_play);
-        setProgress(track.position, track.duration);
+        setProgress(track.position, track.duration, track.rate);
     }
 
     private boolean wantsLyrics() {
@@ -621,7 +675,7 @@ final class Overlay {
             showLyrics(false, false);
         }
         lines.set(track.lyrics);
-        lines.sync(track.position, track.playing);
+        lines.sync(track.position, track.rate);
         if (newTitle && animations) frame.postDelayed(raise, 650);
         else if (!wordsLeaving) showLyrics(wantsLyrics(), animations && before != null);
     }
@@ -845,19 +899,19 @@ final class Overlay {
         return color & 0x00FFFFFF | alpha << 24;
     }
 
-    void setProgress(long position, long duration) {
+    void setProgress(long position, long duration, float rate) {
         if (frame == null) return;
-        if (shown != null) lines.sync(position, shown.playing);
+        if (shown != null) lines.sync(position, rate);
         timing.setVisibility(duration > 0 ? View.VISIBLE : View.INVISIBLE);
         if (duration <= 0) return;
         long at = Math.max(0, Math.min(duration, position));
         progress.set((float) at / duration);
-        elapsed.setText(minutes(at));
-        total.setText(minutes(duration));
+        // Even the same text again would lay the widget out again.
+        if (at / 1000 != shownElapsed) elapsed.setText(minutes(shownElapsed = at / 1000));
+        if (duration / 1000 != shownTotal) total.setText(minutes(shownTotal = duration / 1000));
     }
 
-    private static String minutes(long ms) {
-        long s = ms / 1000;
+    private static String minutes(long s) {
         return s >= 3600
                 ? String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
                 : String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
@@ -917,6 +971,12 @@ final class Overlay {
         protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             View root = getChildAt(0);
             root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+        }
+
+        @Override
+        protected void onConfigurationChanged(Configuration config) {
+            super.onConfigurationChanged(config);
+            post(refit);
         }
 
         private boolean onHandle(MotionEvent e) {
@@ -981,7 +1041,7 @@ final class Overlay {
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:  // The system may take a drag over, near an edge.
                     getChildAt(0).setAlpha(1);
-                    if (moved && isShown()) remember();
+                    if (moved && isShown()) remember(resizing);
                     return true;
                 default:
                     return true;

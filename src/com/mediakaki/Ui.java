@@ -160,7 +160,9 @@ final class Ui {
         }
 
         void set(float fraction) {
-            this.fraction = Math.max(0, Math.min(1, fraction));
+            fraction = Math.max(0, Math.min(1, fraction));
+            if (fraction == this.fraction) return;
+            this.fraction = fraction;
             invalidate();
         }
 
