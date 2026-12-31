@@ -4,11 +4,12 @@ A floating media widget for the Screenmate One. In split screen it sits over the
 and shows what Android is playing.
 
 <p align="center">
-  <img src="docs/screenshot.png" width="420" alt="MediaKaki over the Tesla media player">
+  <img src="docs/screenshot.png" width="420" alt="MediaKaki over the Tesla media player, showing a song from Spotify">
 </p>
 
 - Supports media apps such as Spotify, YouTube Music and Apple Music. Choose which ones it shows.
-- Fits over the current Tesla media player.
+- Fits over the current Tesla media player. Drag it to move it, or drag its bottom right corner to
+  resize it; the target button puts it back.
 - Sits on the right of the screen, or on the left if you choose that in the app.
 - **Stop MediaKaki** in the app turns it off completely until you next open it.
 - Its notification has buttons to hide or show the widget, open the settings, or close MediaKaki
@@ -16,10 +17,12 @@ and shows what Android is playing.
 - Spinning cover, title, artist, source app, progress and playback controls. The card takes its
   colours from the cover.
 - A light in the cover's colours travels round the disc while music plays.
-- Animations can be switched off to save CPU; long titles still scroll.
-- Optional timed lyrics, from the button on the widget: the current line and the next one. They
-  come from [LRCLIB](https://lrclib.net), KuGou and NetEase, and not every song has them. Off until
-  you turn it on; while on, the song's title and artist are sent to those services.
+- Animations stop while the screen is off, and can be switched off to save CPU; long titles still
+  scroll.
+- Optional timed lyrics: tap the lyrics button on the widget to see the current line and the next
+  one. They come from [LRCLIB](https://lrclib.net), KuGou and NetEase, and not every song has them.
+  Lyrics are off until you turn them on; while on, the song's title and artist are sent to those
+  services.
 
 It needs Android 8 or newer and only sees media playing on the Android device, not the car's own
 radio or streaming.
@@ -66,8 +69,8 @@ You need Linux on x86-64, JDK 17 or newer, Python 3 and curl.
     ./fetch-toolchain.sh   # once: downloads the build tools
     ./build.sh             # runs the tests, produces build/MediaKaki.apk
 
-The fonts in `assets/fonts` are cut down to Latin letters with `trim-fonts.py`; Android's own fonts
-cover everything else.
+The fonts in `assets/fonts` are cut down to Latin letters with `trim-fonts.py`, which needs
+fonttools; Android's own fonts cover everything else.
 
 The Android SDK tools are under
 [Google's SDK licence](https://developer.android.com/studio/terms). `release.keystore` is created on
