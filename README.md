@@ -17,6 +17,9 @@ and shows what Android is playing.
   colours from the cover.
 - A light in the cover's colours travels round the disc while music plays.
 - Animations can be switched off to save CPU; long titles still scroll.
+- Optional timed lyrics, from the button on the widget: the current line and the next one. They
+  come from [LRCLIB](https://lrclib.net), KuGou and NetEase, and not every song has them. Off until
+  you turn it on; while on, the song's title and artist are sent to those services.
 
 It needs Android 8 or newer and only sees media playing on the Android device, not the car's own
 radio or streaming.
@@ -42,7 +45,8 @@ MediaKaki asks GitHub once a day whether there is a newer release, and tells you
 notification, once for each version. You can also use **Check for updates** at the bottom of the app.
 Nothing is downloaded until you tap **Update**, and
 Android asks you to confirm the install. The first time, you also have to allow MediaKaki to install
-apps. MediaKaki opens again once it has updated. This is the only thing it uses the internet for.
+apps. MediaKaki opens again once it has updated. Apart from lyrics, when you turn them on, this is
+the only thing it uses the internet for.
 
 ## Permissions
 

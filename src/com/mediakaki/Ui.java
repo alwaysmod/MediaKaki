@@ -197,8 +197,11 @@ final class Ui {
         private Shader fade;
         private final int color;
         private final float density;
-        private String text = "";
-        private float width;
+        private String text = "", sub = "";  // A second, quieter part may follow the first.
+        private Paint subPaint;
+        private Shader subFade;
+        private int subColor;
+        private float width, subAt;
         private long since;
 
         Marquee(Context context, Typeface face, float size, int color) {
@@ -210,10 +213,24 @@ final class Ui {
             this.color = color;
         }
 
+        void second(Typeface face, float size, int color) {
+            subPaint = new Paint(paint);
+            subPaint.setTypeface(face);
+            subPaint.setTextSize(size * density);
+            subPaint.setColor(color);
+            subColor = color;
+        }
+
         void setText(String value) {
-            if (value.equals(text)) return;
+            setText(value, "");
+        }
+
+        void setText(String value, String more) {
+            if (value.equals(text) && more.equals(sub)) return;
             text = value;
-            width = paint.measureText(value);
+            sub = more;
+            subAt = paint.measureText(value) + 8 * density;
+            width = more.isEmpty() ? paint.measureText(value) : subAt + subPaint.measureText(more);
             since = SystemClock.uptimeMillis();
             invalidate();
         }
@@ -223,6 +240,10 @@ final class Ui {
             // Painted into the letters, which is far cheaper than fading an off-screen layer.
             fade = new LinearGradient(w - FADE * density, 0, w, 0,
                     color, color & 0x00FFFFFF, Shader.TileMode.CLAMP);
+            if (subPaint != null) {
+                subFade = new LinearGradient(w - FADE * density, 0, w, 0,
+                        subColor, subColor & 0x00FFFFFF, Shader.TileMode.CLAMP);
+            }
         }
 
         @Override
@@ -236,8 +257,7 @@ final class Ui {
         protected void onDraw(Canvas canvas) {
             float baseline = -paint.getFontMetrics().ascent;
             if (width <= getWidth()) {
-                paint.setShader(null);
-                canvas.drawText(text, 0, baseline, paint);
+                draw(canvas, 0, baseline, false);
                 return;
             }
             float loop = width + GAP * density, speed = SPEED * density;
@@ -245,11 +265,18 @@ final class Ui {
             // The frame's own time, not the clock now, which varies with when this draw runs.
             long t = Math.max(0, getDrawingTime() - since) % (HOLD_MS + (long) run);
             float x = travelled(Math.max(0, t - HOLD_MS), run, loop, speed / 1000);
-            paint.setShader(fade);
-            canvas.drawText(text, -x, baseline, paint);
-            canvas.drawText(text, loop - x, baseline, paint);
+            draw(canvas, -x, baseline, true);
+            draw(canvas, loop - x, baseline, true);
             if (t < HOLD_MS) postInvalidateDelayed(HOLD_MS - t);  // Nothing moves until then.
             else postInvalidateOnAnimation();  // Every frame: 60 fps on the car's screen.
+        }
+
+        private void draw(Canvas canvas, float x, float baseline, boolean faded) {
+            paint.setShader(faded ? fade : null);
+            canvas.drawText(text, x, baseline, paint);
+            if (sub.isEmpty()) return;
+            subPaint.setShader(faded ? subFade : null);
+            canvas.drawText(sub, x + subAt, baseline, subPaint);
         }
 
         /** Distance scrolled at time t of a run that speeds up, cruises and slows to a stop. */

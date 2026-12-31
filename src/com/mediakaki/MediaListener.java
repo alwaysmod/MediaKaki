@@ -44,6 +44,7 @@ public class MediaListener extends NotificationListenerService implements Overla
     private SharedPreferences prefs;
     private Overlay widget;
     private MediaSessionManager sessions;
+    private LyricsFinder finder;
     private MediaController current;
     private boolean connected;
 
@@ -60,6 +61,7 @@ public class MediaListener extends NotificationListenerService implements Overla
         if (Settings.ANIMATE.equals(key)) {
             widget.setAnimations(p.getBoolean(key, true));
         }
+        if (Settings.LYRICS.equals(key)) refresh();
         if (Settings.SHOW.equals(key)) {
             Notice.post(this);
             refresh();
@@ -95,6 +97,7 @@ public class MediaListener extends NotificationListenerService implements Overla
         }
         connected = true;
         widget = new Overlay(this, this);
+        finder = new LyricsFinder(this, this::refresh);
         prefs.registerOnSharedPreferenceChangeListener(settings);
         sessions = getSystemService(MediaSessionManager.class);
         ComponentName me = new ComponentName(this, MediaListener.class);
@@ -122,6 +125,7 @@ public class MediaListener extends NotificationListenerService implements Overla
         prefs.unregisterOnSharedPreferenceChangeListener(settings);
         watch(new ArrayList<>());
         main.removeCallbacksAndMessages(null);
+        finder.close();
         widget.hideNow();
         Notice.remove(this);
     }
@@ -290,10 +294,26 @@ public class MediaListener extends NotificationListenerService implements Overla
             // It sends the station's name and logo until it knows the song.
             t.placeholder = !station.isEmpty() && station.equals(t.title);
         }
+        t.lyricsOn = prefs.getBoolean(Settings.LYRICS, false);
+        String source = null;
+        // Without a length there is no telling which copy fits, nor where the song is.
+        if (t.lyricsOn && t.duration > 0 && !t.placeholder) {
+            LyricsFinder.Result found = finder.get(t.title, t.artist, t.duration);
+            if (found != null) {
+                t.lyrics = found.lyrics;
+                source = found.source;
+            }
+        }
+        credit(source == null ? null : "Lyrics for \u201c" + t.title + "\u201d via " + source);
         t.art = art(m);
         if (t.art == null) t.art = notificationArt(app);
         if (t.art == null && t.icon != null) t.art = draw(t.icon);
         return t;
+    }
+
+    private void credit(String line) {
+        if (java.util.Objects.equals(line, prefs.getString(Settings.LYRICS_CREDIT, null))) return;
+        prefs.edit().putString(Settings.LYRICS_CREDIT, line).apply();
     }
 
     private Bitmap notificationArt(String app) {
@@ -357,6 +377,11 @@ public class MediaListener extends NotificationListenerService implements Overla
         } catch (RuntimeException e) {
             Log.w("MediaKaki", "Could not open " + current.getPackageName(), e);
         }
+    }
+
+    @Override
+    public void toggleLyrics() {
+        prefs.edit().putBoolean(Settings.LYRICS, !prefs.getBoolean(Settings.LYRICS, false)).apply();
     }
 
     @Override

@@ -14,6 +14,10 @@ final class Settings {
     static final String ANIMATE = "animate";
     /** Which side of the screen the widget sits on; right unless chosen. */
     static final String LEFT = "left";
+    /** Whether lyrics are wanted; no unless chosen, as looking them up names the song. */
+    static final String LYRICS = "lyrics";
+    /** Where the lyrics showing came from, for the app's screen. */
+    static final String LYRICS_CREDIT = "lyrics_credit";
     /** Stopped from the app, until it is next opened. */
     static final String STOPPED = "stopped";
 

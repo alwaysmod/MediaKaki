@@ -55,12 +55,13 @@ public class MainActivity extends Activity {
     private AlertDialog prompt;
     private Updater updater;
     private UpdateBanner banner;
-    private TextView check;
+    private TextView check, credit;
     private final Set<String> skipped = new HashSet<>();  // Put off until the next start.
     private boolean away;  // In a settings screen that a prompt opened.
 
     private final SharedPreferences.OnSharedPreferenceChangeListener changes = (p, key) -> {
         if (Settings.SHOW.equals(key)) show.set(p.getBoolean(Settings.SHOW, true));
+        if (Settings.LYRICS_CREDIT.equals(key)) showCredit();
         // Close in the notification, with this screen open.
         if (Settings.STOPPED.equals(key) && p.getBoolean(key, false)) finishAndRemoveTask();
     };
@@ -247,6 +248,9 @@ public class MainActivity extends Activity {
         TextView version = ui.text(ui.regular, 13, Ui.ink(.5f));
         version.setText("MediaKaki " + Updater.of(this).installed);
         footer.addView(version, Ui.size(Ui.WRAP, Ui.WRAP));
+        credit = ui.text(ui.regular, 13, Ui.ink(.5f));
+        credit.setPadding(0, ui.dp(8), 0, 0);
+        footer.addView(credit, Ui.size(Ui.WRAP, Ui.WRAP));
         check = ui.text(ui.semibold, 14, Ui.CYAN);
         check.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), 0);
         check.setOnClickListener(v -> updater.check(true));
@@ -278,6 +282,7 @@ public class MainActivity extends Activity {
         updater.listen(this::showUpdate);
         updater.check(false);
         showUpdate();
+        showCredit();
         if (MediaListener.allowed(this)) {
             // In case the system dropped the service, for instance after an update.
             NotificationListenerService.requestRebind(
@@ -303,6 +308,12 @@ public class MainActivity extends Activity {
         prefs.unregisterOnSharedPreferenceChangeListener(changes);
         updater.listen(null);
         super.onStop();
+    }
+
+    private void showCredit() {
+        String line = prefs.getString(Settings.LYRICS_CREDIT, null);
+        credit.setText(line);
+        credit.setVisibility(line == null ? View.GONE : View.VISIBLE);
     }
 
     private void showUpdate() {

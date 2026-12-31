@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lines and a note, on the same grid and line weight as the locate and close icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M3,4H12.5M3,8H12.5M3,12H8M17,18V4C19.8,4.2 21.5,6.2 21.5,9" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10.5,18a3.75,3.75 0,1 0,7.5 0a3.75,3.75 0,1 0,-7.5 0z" />
+</vector>

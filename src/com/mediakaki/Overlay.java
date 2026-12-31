@@ -13,6 +13,7 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
@@ -54,6 +55,7 @@ final class Overlay {
         void skip(int step);
         void openApp();
         void close();
+        void toggleLyrics();
     }
 
     /** What the widget shows. */
@@ -64,6 +66,8 @@ final class Overlay {
         boolean playing;
         boolean placeholder;  // A station's logo and name, while the song is not yet known.
         long position, duration;  // Milliseconds; no progress bar when duration is 0.
+        boolean lyricsOn;  // Whether the user wants lyrics.
+        Lyrics lyrics;  // Null while looking, or if there are none.
     }
 
     // The layout is drawn at this height and scaled; all sizes below are in dp of that drawing.
@@ -119,7 +123,12 @@ final class Overlay {
     private Ui.Marquee title, artist;
     private View timing;
     private Ui.Progress progress;
-    private ImageButton play;
+    private ImageButton play, lyricsButton;
+    private Ui.Marquee heading;  // Title and artist in the top row, while lyrics show.
+    private LyricsView lines;
+    private Flight flight;
+    private boolean lyricsShown;
+    private final Runnable raise = () -> showLyrics(wantsLyrics(), animations);
 
     Overlay(Context service, Host host) {
         this.service = service;
@@ -151,6 +160,9 @@ final class Overlay {
         if (tinting != null) tinting.cancel();
         endSwap();
         words.animate().cancel();
+        frame.removeCallbacks(raise);
+        flight.cancel();
+        lines.animate().cancel();
         disc.stop();
         windows.removeView(frame);
         frame = null;
@@ -315,6 +327,7 @@ final class Overlay {
         if (shown == null) return;
         disc.setSpinning(on && shown.playing);
         glow.setPlaying(on && shown.playing);
+        lines.setAnimations(on);
     }
 
     /** Ends whatever is moving, where it would have ended. */
@@ -337,6 +350,9 @@ final class Overlay {
         if (shown == null) return;
         title.setText(shown.title);
         artist.setText(shown.artist);
+        heading.setText(shown.title, shown.artist);
+        frame.removeCallbacks(raise);
+        showLyrics(wantsLyrics(), false);
         disc.setImage(shown.art);
         settle(shown.playing, false);
         if (tinting != null) tinting.cancel();
@@ -365,6 +381,15 @@ final class Overlay {
         });
         card.setClipToOutline(true);
         card.addView(body(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        lyricsShown = false;
+        lines = new LyricsView(context, ui);
+        lines.setVisibility(View.INVISIBLE);
+        lines.setOnClickListener(v -> host.openApp());
+        FrameLayout.LayoutParams under = new FrameLayout.LayoutParams(Ui.MATCH, ui.dp(74));
+        under.setMargins(ui.dp(267), ui.dp(53), ui.dp(22), 0);
+        card.addView(lines, under);
+        flight = new Flight(context, ui);
+        card.addView(flight, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         card.addView(corner(), new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP,
                 Gravity.TOP | Gravity.RIGHT));
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH);
@@ -422,7 +447,16 @@ final class Overlay {
             press(pill, 0);
             host.openApp();
         });
-        body.addView(open, Ui.size(Ui.WRAP, Ui.WRAP));
+        LinearLayout top = ui.row();
+        top.addView(open, Ui.size(Ui.WRAP, Ui.WRAP));
+        heading = new Ui.Marquee(context, ui.display, 19, Ui.INK);
+        heading.second(ui.regular, 15, Ui.ink(.6f));
+        heading.setVisibility(View.INVISIBLE);
+        heading.setOnClickListener(v -> host.openApp());
+        // Ends short of the three buttons in the corner.
+        top.addView(heading, ui.margins(new LinearLayout.LayoutParams(0, Ui.WRAP, 1),
+                12, 0, 158, 4));
+        body.addView(top, Ui.size(Ui.MATCH, Ui.WRAP));
 
         LinearLayout text = ui.column();
         title = new Ui.Marquee(context, ui.display, 32, Ui.INK);
@@ -437,7 +471,8 @@ final class Overlay {
             host.openApp();
         });
         words = text;
-        body.addView(text, Ui.size(Ui.MATCH, Ui.WRAP));
+        // Raised a little: centred by eye between the source button and the progress line.
+        body.addView(text, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, -5, 0, 0));
 
         body.addView(new View(context), new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
 
@@ -508,6 +543,12 @@ final class Overlay {
     private View corner() {
         LinearLayout row = ui.row();
         row.setPadding(0, ui.dp(3), ui.dp(16), 0);
+        lyricsButton = small(R.drawable.ic_lyrics, "Lyrics");
+        lyricsButton.setOnClickListener(v -> {
+            press(lyricsButton, 0);
+            host.toggleLyrics();
+        });
+        row.addView(lyricsButton, Ui.size(ui.dp(52), ui.dp(48)));
         ImageButton target = small(R.drawable.ic_target, "Back to the starting place");
         target.setOnClickListener(v -> snapBack());
         ImageButton close = small(R.drawable.ic_close, "Hide widget");
@@ -517,11 +558,15 @@ final class Overlay {
         return row;
     }
 
+    private void pad(ImageButton b) {
+        b.setPadding(ui.dp(17), ui.dp(15), ui.dp(17), ui.dp(15));
+    }
+
     private ImageButton small(int icon, String label) {
         GradientDrawable face = ui.box(0x0DFFFFFF, 0x17FFFFFF, 10);
         ImageButton b = ui.button(icon, label, Ui.ink(.78f), ui.ripple(
                 new InsetDrawable(face, ui.dp(6), ui.dp(9), ui.dp(6), ui.dp(9)), 10));
-        b.setPadding(ui.dp(17), ui.dp(15), ui.dp(17), ui.dp(15));
+        pad(b);
         return b;
     }
 
@@ -550,6 +595,7 @@ final class Overlay {
             title.setText(track.title);
             artist.setText(track.artist);
         }
+        lyrics(track, before, newTitle);
         if (!flipping) disc.setImage(track.art);  // Otherwise it changes half way round.
         disc.setSpinning(animations && track.playing);
         glow.setPlaying(animations && track.playing);
@@ -559,6 +605,100 @@ final class Overlay {
         if (!flipping) recolour(track.art, animations && before != null);
         play.setImageResource(track.playing ? R.drawable.ic_pause : R.drawable.ic_play);
         setProgress(track.position, track.duration);
+    }
+
+    private boolean wantsLyrics() {
+        return shown.lyricsOn && shown.lyrics != null && shown.duration > 0 && !shown.placeholder;
+    }
+
+    private void lyrics(Track track, Track before, boolean newTitle) {
+        light(track.lyricsOn);
+        heading.setText(track.title, track.artist);
+        lines.setAnimations(animations);
+        if (newTitle) {
+            // The new name arrives in the usual place; if its words are ready, it then rises.
+            frame.removeCallbacks(raise);
+            showLyrics(false, false);
+        }
+        lines.set(track.lyrics);
+        lines.sync(track.position, track.playing);
+        if (newTitle && animations) frame.postDelayed(raise, 650);
+        else if (!wordsLeaving) showLyrics(wantsLyrics(), animations && before != null);
+    }
+
+    /** The button is filled with the cover's colours while lyrics are wanted. */
+    private void light(boolean on) {
+        if (lyricsButton.isSelected() == on) return;
+        lyricsButton.setSelected(on);
+        lyricsButton.setColorFilter(on ? Ui.ON_ACCENT : Ui.ink(.78f));
+        face(on);
+    }
+
+    private void face(boolean on) {
+        GradientDrawable face = on ? ui.gradient(10) : ui.box(0x0DFFFFFF, 0x17FFFFFF, 10);
+        if (on && tint != null) face.setColors(new int[] {tint[0], tint[1]});
+        lyricsButton.setBackground(ui.ripple(
+                new InsetDrawable(face, ui.dp(6), ui.dp(9), ui.dp(6), ui.dp(9)), 10));
+        pad(lyricsButton);  // The new background brought its own, which would enlarge the icon.
+    }
+
+    /** Moves the title and artist to the top row and shows the lines, or puts them back. */
+    private void showLyrics(boolean on, boolean animate) {
+        if (on == lyricsShown && animate) return;
+        boolean move = animate && on != lyricsShown && card.getWidth() > 0;
+        flight.cancel();
+        lines.animate().cancel();
+        lyricsShown = on;
+        Runnable arrive = () -> {
+            words.setVisibility(lyricsShown ? View.INVISIBLE : View.VISIBLE);
+            heading.setVisibility(lyricsShown ? View.VISIBLE : View.INVISIBLE);
+        };
+        lines.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        lines.setAlpha(1);
+        if (!move) {
+            arrive.run();
+            return;
+        }
+        Flight.Place[] low = {place(title, 32), place(artist, 18)};
+        float row = x(heading), end = row + heading.getWidth(), middle = y(heading)
+                + heading.getHeight() / 2f;
+        float after = row + measure(ui.display, 19, shown.title) + ui.dp(8);
+        Flight.Place[] high = {
+                new Flight.Place(row, middle, ui.dp(19), end, 1),
+                new Flight.Place(Math.min(after, end), middle, ui.dp(15), end,
+                        after < end ? 1 : 0)};
+        words.setVisibility(View.INVISIBLE);
+        heading.setVisibility(View.INVISIBLE);
+        if (on) {  // In once the title is out of the way.
+            lines.setAlpha(0);
+            lines.animate().alpha(1).setStartDelay(420).setDuration(300);
+        }
+        flight.start(shown.title, shown.artist, on ? low : high, on ? high : low, on, arrive);
+    }
+
+    private Flight.Place place(View v, float size) {
+        return new Flight.Place(x(v), y(v) + v.getHeight() / 2f, ui.dp(size),
+                x(v) + v.getWidth(), 1);
+    }
+
+    /** A view's left edge within the card, as laid out. */
+    private float x(View v) {
+        float x = 0;
+        for (; v != card; v = (View) v.getParent()) x += v.getLeft();
+        return x;
+    }
+
+    private float y(View v) {
+        float y = 0;
+        for (; v != card; v = (View) v.getParent()) y += v.getTop();
+        return y;
+    }
+
+    private float measure(Typeface face, float size, String text) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setTypeface(face);
+        p.setTextSize(ui.dp(size));
+        return p.measureText(text);
     }
 
     /** The old cover rolls away to one side as the new one rolls in from the other. */
@@ -691,6 +831,8 @@ final class Overlay {
         pill.setBackground(ui.box(alpha(first, 0x1F), alpha(first, 0x52), 99));
         playFace.setColors(new int[] {first, second});
         progress.colors(first, second);
+        lines.colors(first, second);
+        if (lyricsButton.isSelected()) face(true);
         glow.colors(first, second);
     }
 
@@ -705,6 +847,7 @@ final class Overlay {
 
     void setProgress(long position, long duration) {
         if (frame == null) return;
+        if (shown != null) lines.sync(position, shown.playing);
         timing.setVisibility(duration > 0 ? View.VISIBLE : View.INVISIBLE);
         if (duration <= 0) return;
         long at = Math.max(0, Math.min(duration, position));
