@@ -73,6 +73,12 @@ final class Lyrics {
         return texts[line];
     }
 
+    /** How full a countdown dot is, 0 to 1: the three share the time before the first line. */
+    float dot(int dot, long position) {
+        if (times[0] == 0) return 1;
+        return Math.max(0, Math.min(1, position * 3f / times[0] - dot));
+    }
+
     /** The line being sung at this time; -1 before the first. */
     int index(long position) {
         int low = 0, high = times.length;

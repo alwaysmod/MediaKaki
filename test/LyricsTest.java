@@ -50,6 +50,14 @@ public final class LyricsTest {
         check(Lyrics.order("Small Town")[0].equals("LRCLIB"), "others ask LRCLIB first");
         check(Lyrics.order("晴天").length == 3 && Lyrics.order("x").length == 3, "all three");
 
+        Lyrics intro = Lyrics.parse("[00:30.00]a\n[00:40.00]b");
+        check(intro.dot(0, 0) == 0 && intro.dot(2, 0) == 0, "no dot lit as the song starts");
+        check(intro.dot(0, 5000) == .5f && intro.dot(1, 5000) == 0, "half the first dot");
+        check(intro.dot(0, 15000) == 1 && intro.dot(1, 15000) == .5f && intro.dot(2, 15000) == 0,
+                "a third of the intro each");
+        check(intro.dot(2, 30000) == 1 && intro.dot(2, 99000) == 1, "all lit at the first words");
+        check(Lyrics.parse("[00:00.00]a").dot(0, 0) == 1, "no intro");
+
         java.io.ByteArrayOutputStream packed = new java.io.ByteArrayOutputStream();
         try (java.util.zip.GZIPOutputStream out = new java.util.zip.GZIPOutputStream(packed)) {
             out.write("晴天 line".getBytes("UTF-8"));
