@@ -25,6 +25,19 @@ final class WidgetState {
 
     private String lastPlayed;  // The app that played most recently.
 
+    WidgetState() {
+        this(null);
+    }
+
+    /** With the app that had played last, before a restart. */
+    WidgetState(String lastPlayed) {
+        this.lastPlayed = lastPlayed;
+    }
+
+    String lastPlayed() {
+        return lastPlayed;
+    }
+
     /** Call whenever the sessions change. Returns the one to show, playing or paused, or null. */
     Session update(List<Session> sessions) {
         Session chosen = null;

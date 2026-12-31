@@ -27,6 +27,7 @@ final class Http {
         c.setRequestProperty("Accept-Encoding", "gzip, deflate");
         c.setRequestProperty("User-Agent", "lyrics-widget/1.0");
         if (referer != null) c.setRequestProperty("Referer", referer);
+        boolean whole = false;
         try {
             if (form != null) {
                 c.setDoOutput(true);
@@ -38,10 +39,13 @@ final class Http {
             int status = c.getResponseCode();
             if (status != 200) throw new IOException("HTTP " + status);
             try (InputStream in = c.getInputStream()) {
-                return read(in, c.getContentEncoding());
+                String answer = read(in, c.getContentEncoding());
+                whole = true;
+                return answer;
             }
         } finally {
-            c.disconnect();
+            // Disconnecting closes the connection, which the next request could have used.
+            if (!whole) c.disconnect();
         }
     }
 

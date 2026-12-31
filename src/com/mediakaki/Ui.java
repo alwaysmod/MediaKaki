@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -188,6 +189,15 @@ final class Ui {
      * One line of text that scrolls round when it does not fit. TextView's own marquee needs
      * window focus, which an overlay does not take.
      */
+    /** How tall the capitals are, unrounded. */
+    static float capHeight(Paint paint) {
+        Paint large = new Paint(paint);
+        large.setTextSize(1000);
+        Rect ink = new Rect();
+        large.getTextBounds("H", 0, 1, ink);
+        return ink.height() * paint.getTextSize() / 1000;
+    }
+
     static final class Marquee extends View {
         private static final long HOLD_MS = 2000;
         private static final float SPEED = 60, GAP = 60, FADE = 28;  // dp, dp/s
@@ -274,11 +284,16 @@ final class Ui {
         }
 
         private void draw(Canvas canvas, float x, float baseline, boolean faded) {
+            float subLine = baseline;
+            if (subPaint != null) {  // Two sizes: each is centred on the middle by its capitals.
+                baseline = getHeight() / 2f + capHeight(paint) / 2;
+                subLine = getHeight() / 2f + capHeight(subPaint) / 2;
+            }
             paint.setShader(faded ? fade : null);
             canvas.drawText(text, x, baseline, paint);
             if (sub.isEmpty()) return;
             subPaint.setShader(faded ? subFade : null);
-            canvas.drawText(sub, x + subAt, baseline, subPaint);
+            canvas.drawText(sub, x + subAt, subLine, subPaint);
         }
 
         /** Distance scrolled at time t of a run that speeds up, cruises and slows to a stop. */

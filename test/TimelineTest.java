@@ -7,6 +7,10 @@ public class TimelineTest {
         }
     }
 
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+
     public static void main(String[] args) {
         Timeline t = new Timeline();
         t.update("a", true, 5_000, 200_000);
@@ -32,6 +36,9 @@ public class TimelineTest {
         check(t, 0, 0, "a stream without a length");
         t.update("a", false, 0, 200_000);
         check(t, 0, 200_000, "paused at the start");
+        check(Timeline.untilNextSecond(5_000, 1) == 1010, "a whole second on");
+        check(Timeline.untilNextSecond(5_900, 1) == 110, "to the next second");
+        check(Timeline.untilNextSecond(5_500, 2) == 260, "at double speed");
         System.out.println("TimelineTest passed");
     }
 }

@@ -21,6 +21,9 @@ final class Settings {
     /** Stopped from the app, until it is next opened. */
     static final String STOPPED = "stopped";
 
+    /** The app that played last, so that it comes back paused after an update or restart. */
+    static final String LAST = "last";
+
     /** On unless switched off. */
     static final List<String> DEFAULT_APPS = Arrays.asList(
             "com.spotify.music",

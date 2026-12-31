@@ -1,9 +1,12 @@
 package com.mediakaki;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -40,7 +43,7 @@ public class MediaListener extends NotificationListenerService implements Overla
     private static final String RADIOKAKI = "com.radiokaki";
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final WidgetState state = new WidgetState();
+    private WidgetState state;
     private final Map<MediaSession.Token, Player> watched = new HashMap<>();
     private final List<Player> players = new ArrayList<>();  // In the system's priority order.
 
@@ -50,7 +53,7 @@ public class MediaListener extends NotificationListenerService implements Overla
     private LyricsFinder finder;
     private Player current;
     private boolean connected;
-    private boolean awake = true;  // Whether the screen is on.
+    private boolean awake = true;  // Whether the widget can be seen: screen on and unlocked.
     private static MediaListener running;
 
     /**
@@ -138,9 +141,17 @@ public class MediaListener extends NotificationListenerService implements Overla
             current.moveOn();
             widget.setProgress(current.timeline.position, current.timeline.duration,
                     rate(current.playback));
-            main.postDelayed(this, 500);
+            next();
         }
     };
+
+    /** Ticks as the time shown changes: not while it stands still, nor without a progress line. */
+    private void next() {
+        float rate = rate(current.playback);
+        if (awake && rate > 0 && current.timeline.duration > 0) {
+            main.postDelayed(tick, Timeline.untilNextSecond(current.timeline.position, rate));
+        }
+    }
 
     private final DisplayManager.DisplayListener screen = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { }
@@ -148,16 +159,31 @@ public class MediaListener extends NotificationListenerService implements Overla
         @Override public void onDisplayChanged(int id) {
             if (id != Display.DEFAULT_DISPLAY) return;
             widget.screenChanged();  // The new size may not be known yet at onConfigurationChanged.
-            if (screenOn() == awake) return;
-            awake = !awake;
-            widget.setAwake(awake);
-            refresh();
+            look();
         }
     };
 
-    private boolean screenOn() {
+    /** The lock screen covers the widget; unlocking changes nothing about the display. */
+    private final BroadcastReceiver locking = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            look();
+        }
+    };
+
+    private void look() {
+        if (visible() == awake) return;
+        awake = !awake;
+        widget.setAwake(awake);
+        refresh();
+    }
+
+    /** An always-on display counts as off: it does not show the widget. */
+    private boolean visible() {
         Display d = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
-        return d == null || d.getState() != Display.STATE_OFF;
+        int now = d == null ? Display.STATE_ON : d.getState();
+        return now != Display.STATE_OFF && now != Display.STATE_DOZE
+                && now != Display.STATE_DOZE_SUSPEND
+                && !getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
 
     /** Looks again, for when a permission may have been granted. */
@@ -175,8 +201,13 @@ public class MediaListener extends NotificationListenerService implements Overla
         connected = true;
         running = this;
         widget = new Overlay(this, this);
-        awake = screenOn();
+        state = new WidgetState(prefs.getString(Settings.LAST, null));
+        awake = visible();
         widget.setAwake(awake);
+        IntentFilter locks = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        locks.addAction(Intent.ACTION_SCREEN_OFF);
+        locks.addAction(Intent.ACTION_USER_PRESENT);
+        registerReceiver(locking, locks);
         getSystemService(DisplayManager.class).registerDisplayListener(screen, main);
         finder = new LyricsFinder(this, this::refresh);
         prefs.registerOnSharedPreferenceChangeListener(settings);
@@ -204,6 +235,7 @@ public class MediaListener extends NotificationListenerService implements Overla
         connected = false;
         running = null;
         getSystemService(DisplayManager.class).unregisterDisplayListener(screen);
+        unregisterReceiver(locking);
         sessions.removeOnActiveSessionsChangedListener(changed);
         prefs.unregisterOnSharedPreferenceChangeListener(settings);
         watch(new ArrayList<>());
@@ -268,12 +300,28 @@ public class MediaListener extends NotificationListenerService implements Overla
             of.put(session, p);
         }
         current = of.get(state.update(list));
+        String last = state.lastPlayed();
+        if (last != null && !last.equals(prefs.getString(Settings.LAST, null))) {
+            prefs.edit().putString(Settings.LAST, last).apply();
+        }
 
         main.removeCallbacks(later);
         main.removeCallbacks(tick);
+        boolean wanted = current != null && prefs.getBoolean(Settings.SHOW, true)
+                && android.provider.Settings.canDrawOverlays(this);
+        if (!awake) {
+            // Nothing can be seen, so nothing is drawn or looked up until it can. Only the place
+            // is noted: live radio stops saying where it was once paused. A widget no longer
+            // wanted goes at once, not as a last glimpse on unlocking.
+            if (current != null) current.moveOn();
+            if (!wanted) {
+                widget.hideNow();
+                credit(null);
+            }
+            return;
+        }
 
-        if (current == null || !prefs.getBoolean(Settings.SHOW, true)
-                || !android.provider.Settings.canDrawOverlays(this)) {
+        if (!wanted) {
             widget.hide();
             credit(null);
             return;
@@ -285,7 +333,7 @@ public class MediaListener extends NotificationListenerService implements Overla
             Log.w("MediaKaki", "Could not show the widget", e);
             return;
         }
-        if (awake && playing(current.playback)) main.postDelayed(tick, 500);
+        next();
     }
 
     // Reading a session
@@ -376,7 +424,7 @@ public class MediaListener extends NotificationListenerService implements Overla
         String source = null;
         // Without a length there is no telling which copy fits, nor where the song is.
         if (t.lyricsOn && t.duration > 0 && !t.placeholder) {
-            LyricsFinder.Result found = finder.get(t.title, t.artist, t.duration);
+            LyricsStore.Found found = finder.get(t.title, t.artist, t.duration);
             if (found != null) {
                 t.lyrics = found.lyrics;
                 source = found.source;

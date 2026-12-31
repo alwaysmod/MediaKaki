@@ -37,6 +37,12 @@ public final class WidgetStateTest {
         check(WidgetState.sideX(true, 1920, 737, 0, 18) == 0, "left edge");
         check(WidgetState.sideX(false, 1080, 1200, 42, 42) == 0, "never off the left edge");
 
+        WidgetState back = new WidgetState("radio");
+        check(back.update(Arrays.asList(s("spotify", "b", false), s("radio", "x", false)))
+                .app.equals("radio"), "the remembered player returns paused");
+        check(back.lastPlayed().equals("radio"), "and stays remembered");
+        back.update(Arrays.asList(s("spotify", "b", true)));
+        check(back.lastPlayed().equals("spotify"), "until another plays");
         System.out.println("WidgetStateTest: " + checks + " checks passed");
     }
 }

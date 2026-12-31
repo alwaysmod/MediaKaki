@@ -18,4 +18,9 @@ final class Timeline {
         }
         this.song = song;
     }
+
+    /** Time until the position shown, in whole seconds, changes; a moment over, to be past it. */
+    static long untilNextSecond(long position, float rate) {
+        return (long) ((1000 - position % 1000) / rate) + 10;
+    }
 }

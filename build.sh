@@ -19,20 +19,22 @@ java -jar $T/ecj.jar -nowarn -source 1.8 -target 1.8 -encoding UTF-8 -bootclassp
 java -jar $T/ecj.jar -nowarn -source 17 -target 17 -encoding UTF-8 -d build/obj/test \
     src/com/mediakaki/WidgetState.java src/com/mediakaki/Palette.java \
     src/com/mediakaki/Version.java src/com/mediakaki/GlowPath.java src/com/mediakaki/Lyrics.java src/com/mediakaki/Http.java \
-    src/com/mediakaki/Timeline.java test/*.java
+    src/com/mediakaki/Timeline.java src/com/mediakaki/LyricsStore.java test/*.java
 java -cp build/obj/test com.mediakaki.WidgetStateTest
 java -cp build/obj/test com.mediakaki.PaletteTest
 java -cp build/obj/test com.mediakaki.VersionTest
 java -cp build/obj/test com.mediakaki.GlowPathTest
 java -cp build/obj/test com.mediakaki.LyricsTest
 java -cp build/obj/test com.mediakaki.TimelineTest
+java -cp build/obj/test com.mediakaki.LyricsStoreTest
 
 # R8, which is in d8.jar too, leaves out the code that is not used.
 java -cp $T/d8.jar com.android.tools.r8.R8 --release --min-api 26 --lib $T/android.jar \
     --pg-conf proguard.pro --pg-conf build/obj/manifest.pro \
     --output build/obj/dex $(find build/obj/classes -name '*.class')
 (cd build/obj && python3 -c 'import zipfile; zipfile.ZipFile("unaligned.apk","a",zipfile.ZIP_DEFLATED,compresslevel=9).write("dex/classes.dex","classes.dex")')
-$T/zipalign -f 4 build/obj/unaligned.apk build/obj/aligned.apk
+# -z packs everything compressed again with Zopfli, which is smaller and reads the same.
+$T/zipalign -z -f 4 build/obj/unaligned.apk build/obj/aligned.apk
 
 # A personal signing key, created once. Keep it: updates must be signed with the same key.
 [ -f release.keystore ] || keytool -genkeypair -keystore release.keystore -storepass mediakaki \

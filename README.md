@@ -12,8 +12,8 @@ and shows what Android is playing.
   resize it; the target button puts it back.
 - Spinning cover, title, artist, source app, progress and playback controls. The card takes its
   colours from the cover.
-- Animations stop while the screen is off, and can be switched off to save CPU; long titles still
-  scroll.
+- Animations stop while the screen is off or locked, and can be switched off to save CPU; long titles
+  still scroll.
 - Optional timed lyrics: tap the lyrics button on the widget to see the current line and the next
   one, with three dots that count down to the first words. They come from [LRCLIB](https://lrclib.net), KuGou and NetEase. Finding and syncing them is
   best effort: some songs have none, and some lines may run early or late.

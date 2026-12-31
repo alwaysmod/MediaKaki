@@ -7,19 +7,9 @@ import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.math.BigInteger;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
@@ -31,53 +21,47 @@ import org.json.JSONObject;
  * and answered on the main thread.
  */
 final class LyricsFinder {
-    /** What is known about a song: lyrics null when no service has them. */
-    static final class Result {
-        final Lyrics lyrics;
-        final String source;
-        private long retryAt = Long.MAX_VALUE;
-
-        Result(Lyrics lyrics, String source) {
-            this.lyrics = lyrics;
-            this.source = source;
-        }
-    }
-
-    private static final long DAY_MS = 24 * 60 * 60 * 1000;
     private static final long RETRY_MS = 60_000;  // After a service could not be reached.
     private static final int KEPT = 500;
     private static final String NETEASE = "https://music.163.com/";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
-    private final Map<String, Result> known = new HashMap<>();
-    private final File folder;
+    private final LyricsStore store;
     private final Runnable found;
     private volatile String wanted;
     private String asking;
 
     LyricsFinder(Context context, Runnable found) {
-        folder = new File(context.getFilesDir(), "lyrics");
+        store = new LyricsStore(new File(context.getFilesDir(), "lyrics"), KEPT);
         this.found = found;
     }
 
     /** Null while looking; {@code found} runs when the answer is in. */
-    Result get(String title, String artist, long duration) {
+    LyricsStore.Found get(String title, String artist, long duration) {
         String song = title + '\n' + artist + '\n' + duration / 1000;
+        boolean another = !song.equals(wanted);
         wanted = song;
-        Result r = known.get(song);
-        if (r != null && SystemClock.elapsedRealtime() < r.retryAt) return r;
+        LyricsStore.Found e = store.known(song, SystemClock.elapsedRealtime());
+        if (e != null) {
+            // Played again: reading from the device dates it, so memory has to as well.
+            if (another && e.lyrics != null) network.execute(() -> store.used(song));
+            return e;
+        }
         if (song.equals(asking)) return null;
         asking = song;
         network.execute(() -> {
             // Skipped past before its turn came: not worth asking about.
-            Result answer = song.equals(wanted) ? find(song, title, artist, duration) : null;
+            LyricsStore.Found answer =
+                    song.equals(wanted) ? find(song, title, artist, duration) : null;
             main.post(() -> {
                 if (song.equals(asking)) asking = null;
                 if (answer == null) return;
-                known.put(song, answer);
+                store.remember(song, answer);
                 found.run();
-                if (answer.retryAt != Long.MAX_VALUE) {  // Nothing else may ask again.
+                // A service could not be reached, and nothing else may ask again.
+                if (answer.lyrics == null && answer.until - SystemClock.elapsedRealtime()
+                        <= RETRY_MS) {
                     main.removeCallbacks(found);
                     main.postDelayed(found, RETRY_MS);
                 }
@@ -91,9 +75,9 @@ final class LyricsFinder {
         main.removeCallbacksAndMessages(null);
     }
 
-    private Result find(String song, String title, String artist, long duration) {
-        File file = new File(folder, name(song));
-        Result kept = read(file);
+    private LyricsStore.Found find(String song, String title, String artist, long duration) {
+        LyricsStore.Found kept =
+                store.read(song, System.currentTimeMillis(), SystemClock.elapsedRealtime());
         if (kept != null) return kept;
         boolean failed = false;
         for (String source : Lyrics.order(title)) {
@@ -103,18 +87,25 @@ final class LyricsFinder {
                         : netease(title, artist, duration);
                 Lyrics lyrics = Lyrics.parse(lrc);
                 if (lyrics != null) {
-                    write(file, source + '\n' + lrc);
-                    return new Result(lyrics, source);
+                    keep(song, source + '\n' + lrc);
+                    return new LyricsStore.Found(lyrics, source, Long.MAX_VALUE);
                 }
             } catch (IOException | JSONException | IllegalArgumentException e) {
                 Log.w("MediaKaki", source + " gave no lyrics: " + e);
                 failed = true;
             }
         }
-        Result none = new Result(null, null);
-        if (failed) none.retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
-        else write(file, "");
-        return none;
+        if (!failed) keep(song, "");
+        return new LyricsStore.Found(null, null,
+                SystemClock.elapsedRealtime() + (failed ? RETRY_MS : LyricsStore.DAY_MS));
+    }
+
+    private void keep(String song, String text) {
+        try {
+            store.write(song, text);
+        } catch (IOException e) {
+            Log.w("MediaKaki", "Could not keep the lyrics", e);
+        }
     }
 
     // The services
@@ -194,52 +185,5 @@ final class LyricsFinder {
             }
         }
         return null;
-    }
-
-    // What was found before
-
-    private static String name(String song) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-1")
-                    .digest(song.getBytes(StandardCharsets.UTF_8));
-            return new BigInteger(1, digest).toString(16);
-        } catch (NoSuchAlgorithmException e) {
-            throw new AssertionError(e);  // Every Android has it.
-        }
-    }
-
-    /** The source on the first line, then its LRC. An empty file means none, for a day. */
-    private static Result read(File file) {
-        if (!file.exists()) return null;
-        try (InputStream in = new FileInputStream(file)) {
-            String text = Http.read(in, null);
-            if (text.isEmpty()) {
-                return System.currentTimeMillis() - file.lastModified() < DAY_MS
-                        ? new Result(null, null) : null;
-            }
-            int line = text.indexOf('\n');
-            Lyrics lyrics = Lyrics.parse(text.substring(line + 1));
-            return lyrics == null ? null : new Result(lyrics, text.substring(0, line));
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
-    private void write(File file, String text) {
-        folder.mkdirs();
-        // Under another name until complete, or half a song could be kept for good.
-        File part = new File(folder, "part");
-        try {
-            try (OutputStream out = new FileOutputStream(part)) {
-                out.write(text.getBytes(StandardCharsets.UTF_8));
-            }
-            if (!part.renameTo(file)) throw new IOException("Could not rename");
-        } catch (IOException e) {
-            Log.w("MediaKaki", "Could not keep the lyrics", e);
-        }
-        File[] all = folder.listFiles();
-        if (all == null || all.length <= KEPT) return;
-        Arrays.sort(all, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
-        for (int i = 0; i < all.length - KEPT; i++) all[i].delete();
     }
 }

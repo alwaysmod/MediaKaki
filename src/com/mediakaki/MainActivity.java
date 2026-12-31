@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private Toggle show;
     private GridLayout grid;
+    private int listing;  // Which reading of the app list is the latest.
     private TextView count;
     private AlertDialog prompt;
     private Updater updater;
@@ -443,11 +444,18 @@ public class MainActivity extends Activity {
         return apps;
     }
 
+    /** Reading every app's name and icon takes a while, so not on the screen's own thread. */
     private void showApps() {
-        grid.removeAllViews();
-        List<App> apps = apps();
-        for (App app : apps) grid.addView(tile(app, apps), tileParams());
-        showCount(apps);
+        int asked = ++listing;
+        new Thread(() -> {
+            List<App> apps = apps();
+            runOnUiThread(() -> {
+                if (asked != listing || isDestroyed()) return;
+                grid.removeAllViews();
+                for (App app : apps) grid.addView(tile(app, apps), tileParams());
+                showCount(apps);
+            });
+        }).start();
     }
 
     private GridLayout.LayoutParams tileParams() {

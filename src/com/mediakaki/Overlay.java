@@ -109,6 +109,7 @@ final class Overlay {
     private LinearLayout pill;
     private GradientDrawable playFace;
     private int[] tint, goal;
+    private Bitmap coloured;  // The cover the colours came from.
     private Track shown;  // What the widget last got.
     private boolean wordsLeaving, flipping;
     private boolean animations;  // Off, everything but long titles changes at once.
@@ -233,6 +234,7 @@ final class Overlay {
         }
         shown = null;
         tint = goal = null;
+        coloured = null;
         wordsLeaving = false;
         presence = 0;
         context = service;
@@ -377,10 +379,15 @@ final class Overlay {
         glow.setPlaying(on);
     }
 
-    /** With the screen off nothing is drawn, but the animations would still be worked out. */
+    /**
+     * While the widget cannot be seen nothing should move. Under the lock screen its window may
+     * still be drawn, so the view is hidden too, which ends the scrolling names and lines.
+     */
     void setAwake(boolean on) {
         awake = on;
-        if (frame == null || shown == null) return;
+        if (frame == null) return;
+        frame.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        if (shown == null) return;
         if (on) {
             spin();
         } else {
@@ -512,9 +519,10 @@ final class Overlay {
         heading.second(ui.regular, 15, Ui.ink(.6f));
         heading.setVisibility(View.INVISIBLE);
         heading.setOnClickListener(v -> host.openApp());
-        // Ends short of the three buttons in the corner.
+        // Ends short of the three buttons in the corner. The bottom margin puts its middle on the
+        // chip's: a centred row moves a view up by the whole margin, and the middle is 2 above.
         top.addView(heading, ui.margins(new LinearLayout.LayoutParams(0, Ui.WRAP, 1),
-                12, 0, 158, 4));
+                12, 0, 158, 2));
         body.addView(top, Ui.size(Ui.MATCH, Ui.WRAP));
 
         LinearLayout text = ui.column();
@@ -644,8 +652,10 @@ final class Overlay {
         if (!isShown()) return;
         Track before = shown;
         shown = track;
-        sourceIcon.setImageDrawable(track.icon);
-        source.setText(track.source.toUpperCase(Locale.getDefault()));
+        if (before == null || before.icon != track.icon) sourceIcon.setImageDrawable(track.icon);
+        if (before == null || !before.source.equals(track.source)) {
+            source.setText(track.source.toUpperCase(Locale.getDefault()));
+        }
         boolean newTitle = before != null && !before.title.equals(track.title);
         // The song has been found for the station whose logo is showing.
         boolean found = before != null && before.placeholder && !track.placeholder
@@ -670,7 +680,9 @@ final class Overlay {
             settle(track.playing, animations && before != null);
         }
         if (!flipping) recolour(track.art, animations && before != null);
-        play.setImageResource(track.playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        if (before == null || before.playing != track.playing) {
+            play.setImageResource(track.playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        }
         setProgress(track.position, track.duration, track.rate);
     }
 
@@ -731,8 +743,9 @@ final class Overlay {
                 + heading.getHeight() / 2f;
         float after = row + measure(ui.display, 19, shown.title) + ui.dp(8);
         Flight.Place[] high = {
-                new Flight.Place(row, middle, ui.dp(19), end, 1),
-                new Flight.Place(Math.min(after, end), middle, ui.dp(15), end,
+                new Flight.Place(row, landing(ui.display, 19, middle), ui.dp(19), end, 1),
+                new Flight.Place(Math.min(after, end), landing(ui.regular, 15, middle),
+                        ui.dp(15), end,
                         after < end ? 1 : 0)};
         words.setVisibility(View.INVISIBLE);
         heading.setVisibility(View.INVISIBLE);
@@ -747,6 +760,15 @@ final class Overlay {
         float middle = y(v) + v.getHeight() / 2f + drop(shown.duration > 0);
         return new Flight.Place(x(v), middle, ui.dp(size),
                 x(v) + v.getWidth(), 1);
+    }
+
+    /** Where Flight must end so that the text does not jump as the top row takes over. */
+    private float landing(Typeface face, float size, float centre) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setTypeface(face);
+        p.setTextSize(ui.dp(size));
+        Paint.FontMetrics m = p.getFontMetrics();
+        return centre + Ui.capHeight(p) / 2 + (m.ascent + m.descent) / 2;
     }
 
     /** A view's left edge within the card, as laid out. */
@@ -860,6 +882,8 @@ final class Overlay {
 
     /** Fades the card's light, the source's pill, the play button and the progress line to the cover. */
     private void recolour(Bitmap art, boolean animate) {
+        if (goal != null && art == coloured) return;  // Worked out already.
+        coloured = art;
         int[] next = {Ui.CYAN, Ui.VIOLET};
         if (art != null) {
             try {
