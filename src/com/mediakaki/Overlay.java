@@ -2,7 +2,9 @@ package com.mediakaki;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
+import android.animation.AnimatorSet;
 import android.animation.ArgbEvaluator;
+import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -127,6 +129,9 @@ final class Overlay {
     private TextView source, elapsed, total;
     private Ui.Marquee title, artist;
     private View timing;
+    private FrameLayout seat;
+    private boolean timed;  // Whether the progress line is, or is on its way to being, shown.
+    private AnimatorSet retiming;
     private Ui.Progress progress;
     private ImageButton play, lyricsButton;
     private Ui.Marquee heading;  // Title and artist in the top row, while lyrics show.
@@ -526,7 +531,13 @@ final class Overlay {
         });
         words = text;
         // Raised a little: centred by eye between the source button and the progress line.
-        body.addView(text, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, -5, 0, 0));
+        // Moved down as one when there is no progress line. Moving the two names inside their
+        // column would have it cut off the artist.
+        // Nor is the column cut off at the wrapper's edge as new names slide up into it.
+        body.setClipChildren(false);
+        seat = new FrameLayout(context);
+        seat.addView(text, Ui.MATCH, Ui.WRAP);
+        body.addView(seat, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, -5, 0, 0));
 
         body.addView(new View(context), new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
 
@@ -540,6 +551,8 @@ final class Overlay {
         total = ui.text(ui.semibold, 13, Ui.ink(.62f));
         line.addView(total);
         timing = line;
+        timed = true;
+        retiming = null;
         body.addView(line);
 
         LinearLayout controls = ui.row();
@@ -731,7 +744,8 @@ final class Overlay {
     }
 
     private Flight.Place place(View v, float size) {
-        return new Flight.Place(x(v), y(v) + v.getHeight() / 2f, ui.dp(size),
+        float middle = y(v) + v.getHeight() / 2f + drop(shown.duration > 0);
+        return new Flight.Place(x(v), middle, ui.dp(size),
                 x(v) + v.getWidth(), 1);
     }
 
@@ -902,13 +916,40 @@ final class Overlay {
     void setProgress(long position, long duration, float rate) {
         if (frame == null) return;
         if (shown != null) lines.sync(position, rate);
-        timing.setVisibility(duration > 0 ? View.VISIBLE : View.INVISIBLE);
+        showTiming(duration > 0);
         if (duration <= 0) return;
         long at = Math.max(0, Math.min(duration, position));
         progress.set((float) at / duration);
         // Even the same text again would lay the widget out again.
         if (at / 1000 != shownElapsed) elapsed.setText(minutes(shownElapsed = at / 1000));
         if (duration / 1000 != shownTotal) total.setText(minutes(shownTotal = duration / 1000));
+    }
+
+    /** How far the title and artist move down when there is no progress line. */
+    private float drop(boolean withLine) {
+        return withLine ? 0 : ui.dp(14);
+    }
+
+    /**
+     * Shows or hides the progress line. Without it the title and artist sit midway between the
+     * pill and the buttons.
+     */
+    private void showTiming(boolean on) {
+        if (on == timed) return;
+        timed = on;
+        if (retiming != null) retiming.cancel();
+        Animator fade = ObjectAnimator.ofFloat(timing, View.ALPHA, on ? 1 : 0).setDuration(250);
+        Animator move = ObjectAnimator.ofFloat(seat, View.TRANSLATION_Y, drop(on));
+        move.setDuration(400);
+        move.setInterpolator(new DecelerateInterpolator(2));
+        // The line is out of the way before the words come down, and they are up before it returns.
+        (on ? fade : move).setStartDelay(150);
+        retiming = new AnimatorSet();
+        retiming.playTogether(fade, move);
+        // A player may not know the length for a moment between tracks: wait before hiding.
+        if (!on) retiming.setStartDelay(600);
+        retiming.start();
+        if (!animations || card.getWidth() == 0) retiming.end();
     }
 
     private static String minutes(long s) {
