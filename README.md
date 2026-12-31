@@ -20,7 +20,9 @@ and shows what Android is playing.
 - Animations stop while the screen is off, and can be switched off to save CPU; long titles still
   scroll.
 - Optional timed lyrics: tap the lyrics button on the widget to see the current line and the next
-  one. They come from [LRCLIB](https://lrclib.net), KuGou and NetEase, and not every song has them.
+  one. They come from [LRCLIB](https://lrclib.net), KuGou and NetEase. Finding and syncing them is
+  best effort: some songs have none, and some lines may run early or late.
+  With live audio, such as radio stations, your mileage may vary.
   Lyrics are off until you turn them on; while on, the song's title and artist are sent to those
   services.
 
