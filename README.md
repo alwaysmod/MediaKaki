@@ -10,13 +10,8 @@ and shows what Android is playing.
 - Supports media apps such as Spotify, YouTube Music and Apple Music. Choose which ones it shows.
 - Fits over the current Tesla media player. Drag it to move it, or drag its bottom right corner to
   resize it; the target button puts it back.
-- Sits on the right of the screen, or on the left if you choose that in the app.
-- **Stop MediaKaki** in the app turns it off completely until you next open it.
-- Its notification has buttons to hide or show the widget, open the settings, or close MediaKaki
-  (the same as Stop).
 - Spinning cover, title, artist, source app, progress and playback controls. The card takes its
   colours from the cover.
-- A light in the cover's colours travels round the disc while music plays.
 - Animations stop while the screen is off, and can be switched off to save CPU; long titles still
   scroll.
 - Optional timed lyrics: tap the lyrics button on the widget to see the current line and the next
