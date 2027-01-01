@@ -516,7 +516,7 @@ final class Overlay {
         LinearLayout top = ui.row();
         top.addView(open, Ui.size(Ui.WRAP, Ui.WRAP));
         heading = new Ui.Marquee(context, ui.display, 19, Ui.INK);
-        heading.second(ui.regular, 19, Ui.ink(.6f));
+        heading.second(ui.regular, 17, Ui.ink(.6f));
         heading.setVisibility(View.INVISIBLE);
         heading.setOnClickListener(v -> host.openApp());
         // Ends short of the three buttons in the corner. The bottom margin puts its middle on the
@@ -743,12 +743,12 @@ final class Overlay {
                 + heading.getHeight() / 2f;
         float after = row + measure(ui.display, 19, shown.title)
                 + ui.dp(Ui.Marquee.BEFORE_DOT);
-        float name = after + measure(ui.regular, 19, Ui.Marquee.DOT);
+        float name = after + measure(ui.regular, 17, Ui.Marquee.DOT);
         float base = middle + capHeight(ui.display, 19) / 2;  // Both names stand on it.
         Flight.Place[] high = {
                 new Flight.Place(row, landing(ui.display, 19, base), ui.dp(19), end, 1),
-                new Flight.Place(Math.min(name, end), landing(ui.regular, 19, base),
-                        ui.dp(19), end,
+                new Flight.Place(Math.min(name, end), landing(ui.regular, 17, base),
+                        ui.dp(17), end,
                         after < end ? 1 : 0)};
         words.setVisibility(View.INVISIBLE);
         heading.setVisibility(View.INVISIBLE);
