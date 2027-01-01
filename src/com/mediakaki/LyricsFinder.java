@@ -10,6 +10,8 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
@@ -33,7 +35,14 @@ final class LyricsFinder {
     private String asking;
 
     LyricsFinder(Context context, Runnable found) {
-        store = new LyricsStore(new File(context.getFilesDir(), "lyrics"), KEPT);
+        // A new folder: what 1.14 and before kept has no word times.
+        store = new LyricsStore(new File(context.getFilesDir(), "timed"), KEPT);
+        File old = new File(context.getFilesDir(), "lyrics");
+        network.execute(() -> {
+            File[] all = old.listFiles();
+            if (all != null) for (File file : all) file.delete();
+            old.delete();
+        });
         this.found = found;
     }
 
@@ -80,20 +89,40 @@ final class LyricsFinder {
                 store.read(song, System.currentTimeMillis(), SystemClock.elapsedRealtime());
         if (kept != null) return kept;
         boolean failed = false;
+        String spare = null;  // KuGou's, when it has no word times and another may be better.
         for (String source : Lyrics.order(title)) {
+            // NetEase comes after LRCLIB, and after KuGou's spare too.
+            if (source.equals("NetEase") && spare != null && !Lyrics.chinese(title)) break;
             try {
-                String lrc = source.equals("LRCLIB") ? lrclib(title, artist, duration)
+                String lrc = source.equals("LRCLIB") ? first(lrclib(title, artist, duration))
                         : source.equals("KuGou") ? kugou(title, artist, duration)
                         : netease(title, artist, duration);
                 Lyrics lyrics = Lyrics.parse(lrc);
-                if (lyrics != null) {
-                    keep(song, source + '\n' + lrc);
-                    return new LyricsStore.Found(lyrics, source, Long.MAX_VALUE);
+                if (lyrics == null) continue;
+                if (source.equals("KuGou") && lyrics.hasWords()) {
+                    try {
+                        lrc = Lyrics.aligned(lrc, others(title, artist, duration));
+                        lyrics = Lyrics.parse(lrc);
+                    } catch (IOException | JSONException e) {
+                        Log.w("MediaKaki", "Could not check the timing: " + e);
+                        failed = true;  // So that it is not kept, and is checked another time.
+                    }
                 }
+                if (source.equals("KuGou") && !lyrics.hasWords() && !Lyrics.chinese(title)) {
+                    spare = lrc;
+                    continue;
+                }
+                // Not kept if a service was out of reach: it may have had better.
+                if (!failed) keep(song, source + '\n' + lrc);
+                return new LyricsStore.Found(lyrics, source, Long.MAX_VALUE);
             } catch (IOException | JSONException | IllegalArgumentException e) {
                 Log.w("MediaKaki", source + " gave no lyrics: " + e);
                 failed = true;
             }
+        }
+        if (spare != null) {
+            if (!failed) keep(song, "KuGou\n" + spare);
+            return new LyricsStore.Found(Lyrics.parse(spare), "KuGou", Long.MAX_VALUE);
         }
         if (!failed) keep(song, "");
         return new LyricsStore.Found(null, null,
@@ -114,33 +143,58 @@ final class LyricsFinder {
         return URLEncoder.encode(s, "UTF-8");
     }
 
-    private static String lrclib(String title, String artist, long duration)
+    private static String first(List<String> copies) {
+        return copies.isEmpty() ? null : copies.get(0);
+    }
+
+    /** LRCLIB's copies, to check KuGou's timing against. */
+    private static List<Lyrics> others(String title, String artist, long duration)
             throws IOException, JSONException {
-        String lrc = lrclib("track_name=" + encode(Lyrics.plain(title))
+        List<Lyrics> all = new ArrayList<>();
+        for (String lrc : lrclib(title, artist, duration)) {
+            Lyrics lyrics = Lyrics.parse(lrc);
+            if (lyrics != null) all.add(lyrics);
+        }
+        return all;
+    }
+
+    private static List<String> lrclib(String title, String artist, long duration)
+            throws IOException, JSONException {
+        List<String> found = lrclib("track_name=" + encode(Lyrics.plain(title))
                 + "&artist_name=" + encode(Lyrics.first(artist)), title, artist, duration);
-        return lrc != null ? lrc
+        return !found.isEmpty() ? found
                 : lrclib("q=" + encode(artist + ' ' + Lyrics.plain(title)), title, artist, duration);
     }
 
-    private static String lrclib(String query, String title, String artist, long duration)
+    private static List<String> lrclib(String query, String title, String artist, long duration)
             throws IOException, JSONException {
         JSONArray all = new JSONArray(Http.get("https://lrclib.net/api/search?" + query, null));
+        List<String> found = new ArrayList<>();
         for (int i = 0; i < all.length(); i++) {
             JSONObject r = all.getJSONObject(i);
             if (!r.isNull("syncedLyrics")
                     && Lyrics.same(title, artist, r.optString("trackName"), r.optString("artistName"))
                     && Lyrics.near(duration, r.optDouble("duration"))) {
-                return r.getString("syncedLyrics");
+                found.add(r.getString("syncedLyrics"));
             }
         }
-        return null;
+        return found;
     }
 
     private static String kugou(String title, String artist, long duration)
             throws IOException, JSONException {
+        for (String query : Lyrics.searches(title, artist)) {
+            String lrc = kugou(query, title, artist, duration);
+            if (lrc != null) return lrc;
+        }
+        return null;
+    }
+
+    private static String kugou(String query, String title, String artist, long duration)
+            throws IOException, JSONException {
         JSONObject answer = new JSONObject(Http.get(
                 "https://msearch.kugou.com/api/v3/search/song?format=json&page=1&pagesize=10"
-                        + "&keyword=" + encode(Lyrics.plain(title) + ' ' + artist), null));
+                        + "&keyword=" + encode(query), null));
         JSONArray songs = answer.getJSONObject("data").getJSONArray("info");
         for (int i = 0; i < songs.length(); i++) {
             JSONObject s = songs.getJSONObject(i);
@@ -154,14 +208,20 @@ final class LyricsFinder {
                             + s.getLong("duration") * 1000, null)).getJSONArray("candidates");
             if (copies.length() == 0) continue;
             JSONObject copy = copies.getJSONObject(0);
-            JSONObject file = new JSONObject(Http.get(
-                    "https://krcs.kugou.com/download?ver=1&client=pc&fmt=lrc&charset=utf8&id="
-                            + encode(copy.getString("id")) + "&accesskey="
-                            + encode(copy.getString("accesskey")), null));
-            return new String(Base64.decode(file.getString("content"), Base64.DEFAULT),
-                    StandardCharsets.UTF_8);
+            String id = "&id=" + encode(copy.getString("id"))
+                    + "&accesskey=" + encode(copy.getString("accesskey"));
+            String words = Lyrics.unpack(download("krc", id));
+            return words != null && Lyrics.parse(words) != null ? words
+                    : new String(download("lrc", id), StandardCharsets.UTF_8);
         }
         return null;
+    }
+
+    private static byte[] download(String format, String id) throws IOException, JSONException {
+        JSONObject file = new JSONObject(Http.get(
+                "https://krcs.kugou.com/download?ver=1&client=pc&charset=utf8&fmt=" + format + id,
+                null));
+        return Base64.decode(file.getString("content"), Base64.DEFAULT);
     }
 
     private static String netease(String title, String artist, long duration)

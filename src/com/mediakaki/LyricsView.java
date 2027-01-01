@@ -12,12 +12,12 @@ import android.view.View;
 
 /**
  * The line being sung, large, with the next one close under it. The current line lights up from
- * the left over its time, and scrolls as it does if it is too wide. Until the first line, three
+ * the left as it is sung, and scrolls as it does if it is too wide. Until the first line, three
  * dots fill with colour one after another, counting down to it.
  */
 final class LyricsView extends View {
     private static final float ROW = 37, BIG = 31, SMALL = 23, FADE = 28;  // dp
-    private static final long MOVE_MS = 450, LONGEST_SWEEP_MS = 8000;
+    private static final long MOVE_MS = 450;
     private static final String WAITING = "\u2022 \u2022 \u2022";  // Before the first words.
     private final Rect dot = new Rect();  // The ink of one of them.
 
@@ -166,13 +166,10 @@ final class LyricsView extends View {
         String text = words(current);
         paint.setTextSize(size * density);
         float width = paint.measureText(text), over = width - getWidth();
-        long start = lyrics.time(current);
-        long length = current + 1 < lyrics.size() ? lyrics.time(current + 1) - start
-                : LONGEST_SWEEP_MS;
-        float part = Math.min(1, (now - start) * 1.1f
-                / Math.max(1, Math.min(length, LONGEST_SWEEP_MS)));
+        float sung = lyrics.lit(current, now, chars -> paint.measureText(text, 0, chars));
+        float part = width > 0 ? sung / width : 1;
         float scroll = over > 0 ? over * Math.max(0, Math.min(1, (part - .3f) / .55f)) : 0;
-        float lit = width * part - scroll, baseline = baseline(top);
+        float lit = sung - scroll, baseline = baseline(top);
 
         canvas.save();
         canvas.clipRect(lit, 0, getWidth(), getHeight());
@@ -189,7 +186,7 @@ final class LyricsView extends View {
             canvas.drawText(text, -scroll, baseline, paint);
             canvas.restore();
         }
-        sweeping = part < 1;
+        sweeping = sung < width;
         return over > 0;
     }
 }
