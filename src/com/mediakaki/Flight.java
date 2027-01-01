@@ -106,7 +106,14 @@ final class Flight extends View {
             Paint.FontMetrics m = p.getFontMetrics();
             canvas.save();
             canvas.clipRect(0, 0, right, getHeight());
-            canvas.drawText(words[i], x, middle - (m.ascent + m.descent) / 2, p);
+            float baseline = middle - (m.ascent + m.descent) / 2;
+            canvas.drawText(words[i], x, baseline, p);
+            if (i == 1 && !words[i].isEmpty()) {
+                // The dot comes in as the artist nears its place beside the title.
+                p.setAlpha(Math.round(p.getAlpha() * Math.max(0, nearTop * 3 - 2)));
+                String dot = Ui.Marquee.DOT;
+                canvas.drawText(dot, x - p.measureText(dot), baseline, p);
+            }
             canvas.restore();
         }
     }

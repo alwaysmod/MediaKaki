@@ -516,7 +516,7 @@ final class Overlay {
         LinearLayout top = ui.row();
         top.addView(open, Ui.size(Ui.WRAP, Ui.WRAP));
         heading = new Ui.Marquee(context, ui.display, 19, Ui.INK);
-        heading.second(ui.regular, 15, Ui.ink(.6f));
+        heading.second(ui.regular, 19, Ui.ink(.6f));
         heading.setVisibility(View.INVISIBLE);
         heading.setOnClickListener(v -> host.openApp());
         // Ends short of the three buttons in the corner. The bottom margin puts its middle on the
@@ -741,11 +741,14 @@ final class Overlay {
         Flight.Place[] low = {place(title, 32), place(artist, 18)};
         float row = x(heading), end = row + heading.getWidth(), middle = y(heading)
                 + heading.getHeight() / 2f;
-        float after = row + measure(ui.display, 19, shown.title) + ui.dp(8);
+        float after = row + measure(ui.display, 19, shown.title)
+                + ui.dp(Ui.Marquee.BEFORE_DOT);
+        float name = after + measure(ui.regular, 19, Ui.Marquee.DOT);
+        float base = middle + capHeight(ui.display, 19) / 2;  // Both names stand on it.
         Flight.Place[] high = {
-                new Flight.Place(row, landing(ui.display, 19, middle), ui.dp(19), end, 1),
-                new Flight.Place(Math.min(after, end), landing(ui.regular, 15, middle),
-                        ui.dp(15), end,
+                new Flight.Place(row, landing(ui.display, 19, base), ui.dp(19), end, 1),
+                new Flight.Place(Math.min(name, end), landing(ui.regular, 19, base),
+                        ui.dp(19), end,
                         after < end ? 1 : 0)};
         words.setVisibility(View.INVISIBLE);
         heading.setVisibility(View.INVISIBLE);
@@ -763,12 +766,20 @@ final class Overlay {
     }
 
     /** Where Flight must end so that the text does not jump as the top row takes over. */
-    private float landing(Typeface face, float size, float centre) {
+    private float landing(Typeface face, float size, float baseline) {
+        Paint.FontMetrics m = paint(face, size).getFontMetrics();
+        return baseline + (m.ascent + m.descent) / 2;
+    }
+
+    private float capHeight(Typeface face, float size) {
+        return Ui.capHeight(paint(face, size));
+    }
+
+    private Paint paint(Typeface face, float size) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setTypeface(face);
         p.setTextSize(ui.dp(size));
-        Paint.FontMetrics m = p.getFontMetrics();
-        return centre + Ui.capHeight(p) / 2 + (m.ascent + m.descent) / 2;
+        return p;
     }
 
     /** A view's left edge within the card, as laid out. */
@@ -785,10 +796,7 @@ final class Overlay {
     }
 
     private float measure(Typeface face, float size, String text) {
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setTypeface(face);
-        p.setTextSize(ui.dp(size));
-        return p.measureText(text);
+        return paint(face, size).measureText(text);
     }
 
     /** The old cover rolls away to one side as the new one rolls in from the other. */

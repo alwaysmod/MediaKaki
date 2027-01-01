@@ -201,6 +201,8 @@ final class Ui {
     static final class Marquee extends View {
         private static final long HOLD_MS = 2000;
         private static final float SPEED = 60, GAP = 60, FADE = 28;  // dp, dp/s
+        static final String DOT = "\u00b7 ";  // Before a second part,
+        static final float BEFORE_DOT = 6;  // this far after the first (dp).
         private static final float RAMP_MS = 600;  // To reach full speed, and to stop again.
 
         // Letters may sit between pixels, or a slow scroll moves in uneven whole-pixel steps.
@@ -238,10 +240,11 @@ final class Ui {
         }
 
         void setText(String value, String more) {
+            if (!more.isEmpty()) more = DOT + more;
             if (value.equals(text) && more.equals(sub)) return;
             text = value;
             sub = more;
-            subAt = paint.measureText(value) + 8 * density;
+            subAt = paint.measureText(value) + BEFORE_DOT * density;
             width = more.isEmpty() ? paint.measureText(value) : subAt + subPaint.measureText(more);
             since = SystemClock.uptimeMillis();
             invalidate();
@@ -284,16 +287,13 @@ final class Ui {
         }
 
         private void draw(Canvas canvas, float x, float baseline, boolean faded) {
-            float subLine = baseline;
-            if (subPaint != null) {  // Two sizes: each is centred on the middle by its capitals.
-                baseline = getHeight() / 2f + capHeight(paint) / 2;
-                subLine = getHeight() / 2f + capHeight(subPaint) / 2;
-            }
+            // With a second part, the capitals are centred and both stand on the same line.
+            if (subPaint != null) baseline = getHeight() / 2f + capHeight(paint) / 2;
             paint.setShader(faded ? fade : null);
             canvas.drawText(text, x, baseline, paint);
             if (sub.isEmpty()) return;
             subPaint.setShader(faded ? subFade : null);
-            canvas.drawText(sub, x + subAt, subLine, subPaint);
+            canvas.drawText(sub, x + subAt, baseline, subPaint);
         }
 
         /** Distance scrolled at time t of a run that speeds up, cruises and slows to a stop. */
