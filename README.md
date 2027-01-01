@@ -4,7 +4,7 @@ A floating media widget for the Screenmate One. In split screen it sits over the
 and shows what Android is playing.
 
 <p align="center">
-  <img src="docs/screenshot.png" width="420" alt="MediaKaki over the Tesla media player, showing a song from Spotify">
+  <img src="docs/screenshot.png" width="420" alt="MediaKaki over the Tesla media player, showing a Spotify song with its lyrics">
 </p>
 
 - Supports media apps such as Spotify, YouTube Music and Apple Music. Choose which ones it shows.
