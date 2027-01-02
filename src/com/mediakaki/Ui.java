@@ -215,7 +215,7 @@ final class Ui {
         private Paint subPaint;
         private Shader subFade;
         private int subColor;
-        private float width, subAt;
+        private float width, subAt, capitals;  // The last: how tall they are.
         private long since;
 
         Marquee(Context context, Typeface face, float size, int color) {
@@ -233,6 +233,7 @@ final class Ui {
             subPaint.setTextSize(size * density);
             subPaint.setColor(color);
             subColor = color;
+            capitals = capHeight(paint);
         }
 
         void setText(String value) {
@@ -288,7 +289,7 @@ final class Ui {
 
         private void draw(Canvas canvas, float x, float baseline, boolean faded) {
             // With a second part, the capitals are centred and both stand on the same line.
-            if (subPaint != null) baseline = getHeight() / 2f + capHeight(paint) / 2;
+            if (subPaint != null) baseline = getHeight() / 2f + capitals / 2;
             paint.setShader(faded ? fade : null);
             canvas.drawText(text, x, baseline, paint);
             if (sub.isEmpty()) return;

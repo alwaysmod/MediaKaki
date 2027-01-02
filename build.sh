@@ -6,8 +6,12 @@ T=.toolchain
 rm -rf build/obj && mkdir -p build/obj/gen build/obj/classes build/obj/test build/obj/stubs build/obj/dex
 
 $T/aapt2 compile --dir res -o build/obj/res.zip
-$T/aapt2 link -o build/obj/unaligned.apk -I $T/android.jar --manifest AndroidManifest.xml \
+$T/aapt2 link -o build/obj/linked.apk -I $T/android.jar --manifest AndroidManifest.xml \
     -A assets --java build/obj/gen --proguard build/obj/manifest.pro build/obj/res.zip
+
+# Short names inside the APK; the app finds its resources by number.
+$T/aapt2 optimize --shorten-resource-paths --collapse-resource-names \
+    -o build/obj/unaligned.apk build/obj/linked.apk
 
 # android.jar lacks the class the compiler wants to see for lambdas.
 java -jar $T/ecj.jar -nowarn -source 1.8 -target 1.8 -d build/obj/stubs stubs/java/lang/invoke/LambdaMetafactory.java

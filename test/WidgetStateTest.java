@@ -33,6 +33,10 @@ public final class WidgetStateTest {
         check(w.update(Arrays.asList(s("spotify", "b", false))) == null,
                 "gone when that session closes");
 
+        WidgetState two = new WidgetState("radio");
+        check(two.update(Arrays.asList(s("radio", "x", true), s("radio", "y", true)))
+                .track.equals("x"), "the system's first when one app has two playing");
+
         check(WidgetState.sideX(false, 1920, 737, 0, 18) == 1165, "right is over the Tesla player");
         check(WidgetState.sideX(true, 1920, 737, 0, 18) == 0, "left edge");
         check(WidgetState.sideX(false, 1080, 1200, 42, 42) == 0, "never off the left edge");

@@ -107,7 +107,7 @@ final class Overlay {
     private Disc leaving;
     private LayerDrawable backdrop;
     private LinearLayout pill;
-    private GradientDrawable playFace;
+    private GradientDrawable playFace, pillFace, lyricsFace;
     private int[] tint, goal;
     private Bitmap coloured;  // The cover the colours came from.
     private Track shown;  // What the widget last got.
@@ -496,7 +496,8 @@ final class Overlay {
         body.setPadding(ui.dp(267), 0, ui.dp(22), ui.dp(12));
 
         pill = ui.row();
-        pill.setBackground(ui.box(0x1F22D3EE, 0x5222D3EE, 99));
+        pillFace = ui.box(0x1F22D3EE, 0x5222D3EE, 99);
+        pill.setBackground(pillFace);
         pill.setPadding(ui.dp(4), ui.dp(4), ui.dp(13), ui.dp(4));
         sourceIcon = new ImageView(context);
         pill.addView(sourceIcon, Ui.size(ui.dp(22), ui.dp(22)));
@@ -714,10 +715,10 @@ final class Overlay {
     }
 
     private void face(boolean on) {
-        GradientDrawable face = on ? ui.gradient(10) : ui.box(0x0DFFFFFF, 0x17FFFFFF, 10);
-        if (on && tint != null) face.setColors(new int[] {tint[0], tint[1]});
+        lyricsFace = on ? ui.gradient(10) : ui.box(0x0DFFFFFF, 0x17FFFFFF, 10);
+        if (on && tint != null) lyricsFace.setColors(new int[] {tint[0], tint[1]});
         lyricsButton.setBackground(ui.ripple(
-                new InsetDrawable(face, ui.dp(6), ui.dp(9), ui.dp(6), ui.dp(9)), 10));
+                new InsetDrawable(lyricsFace, ui.dp(6), ui.dp(9), ui.dp(6), ui.dp(9)), 10));
         pad(lyricsButton);  // The new background brought its own, which would enlarge the icon.
     }
 
@@ -928,11 +929,12 @@ final class Overlay {
         tint = new int[] {first, second};
         glow(1, first);
         glow(2, second);
-        pill.setBackground(ui.box(alpha(first, 0x1F), alpha(first, 0x52), 99));
+        pillFace.setColor(alpha(first, 0x1F));
+        pillFace.setStroke(ui.dp(1), alpha(first, 0x52));
         playFace.setColors(new int[] {first, second});
         progress.colors(first, second);
         lines.colors(first, second);
-        if (lyricsButton.isSelected()) face(true);
+        if (lyricsButton.isSelected()) lyricsFace.setColors(new int[] {first, second});
         glow.colors(first, second);
     }
 
@@ -1090,8 +1092,12 @@ final class Overlay {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            if (closing) return true;
-            switch (e.getActionMasked()) {
+            int action = e.getActionMasked();
+            // Let go while it closes: it may yet be wanted again, and then not see-through.
+            if (closing && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) {
+                return true;
+            }
+            switch (action) {
                 case MotionEvent.ACTION_MOVE:
                     if (!moved && !beyondSlop(e)) return true;
                     moved = true;

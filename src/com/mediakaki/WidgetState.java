@@ -43,8 +43,11 @@ final class WidgetState {
         Session chosen = null;
         for (Session s : sessions) {
             if (s.playing) {
-                // Stay with the one already shown if it is one of several playing.
-                if (chosen == null || s.app.equals(lastPlayed)) chosen = s;
+                // Stay with the app already shown if it is one of several playing; if it has
+                // several itself, the first is the one.
+                if (chosen == null || s.app.equals(lastPlayed) && !chosen.app.equals(lastPlayed)) {
+                    chosen = s;
+                }
             }
         }
         if (chosen == null) {

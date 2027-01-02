@@ -127,6 +127,9 @@ final class Lyrics {
      */
     static String aligned(String krc, List<Lyrics> others) {
         Lyrics mine = parse(krc);
+        // Once each: working these out is slow, and every line is compared with every other.
+        String[] keys = new String[mine.size()];
+        for (int j = 0; j < keys.length; j++) keys[j] = key(mine.text(j));
         long[] apart = new long[0];
         int count = 0;
         for (Lyrics other : others) {
@@ -135,7 +138,7 @@ final class Lyrics {
                 String theirs = key(other.text(i));
                 long nearest = NEAR_LINE_MS + 1;
                 for (int j = 0; j < mine.size(); j++) {
-                    String ours = key(mine.text(j));
+                    String ours = keys[j];
                     long by = mine.time(j) - other.time(i);
                     if (Math.abs(by) < Math.abs(nearest) && !theirs.isEmpty() && !ours.isEmpty()
                             && (ours.startsWith(theirs) || theirs.startsWith(ours))) {

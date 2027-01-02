@@ -30,6 +30,7 @@ final class LyricsView extends View {
     private float rate;  // How fast the song is moving; 0 while it stands still.
     private boolean animations = true, sweeping;
     private int line = -2;  // Which was current when last drawn.
+    private final Runnable redraw = this::invalidate;
 
     LyricsView(Context context, Ui ui) {
         super(context);
@@ -65,6 +66,7 @@ final class LyricsView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        removeCallbacks(redraw);  // One at a time: each draw asks for the next itself.
         if (lyrics == null) return;
         long now = position + (long) (Math.max(0, SystemClock.uptimeMillis() - at) * rate);
         int current = lyrics.index(now);
@@ -91,10 +93,10 @@ final class LyricsView extends View {
         if (moved < 1 || rate > 0 && sweeping && (animations || over)) {
             postInvalidateOnAnimation();
         } else if (rate > 0 && current < 0) {
-            postInvalidateDelayed(Math.max(16, (long) (untilDotsChange(now) / rate)));
+            postDelayed(redraw, Math.max(16, (long) (untilDotsChange(now) / rate)));
         } else if (rate > 0 && current + 1 < lyrics.size()) {
             // Fully lit: nothing changes until the next line.
-            postInvalidateDelayed(Math.max(10, (long) ((lyrics.time(current + 1) - now) / rate)));
+            postDelayed(redraw, Math.max(10, (long) ((lyrics.time(current + 1) - now) / rate)));
         }
     }
 
