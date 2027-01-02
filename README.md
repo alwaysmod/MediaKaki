@@ -3,7 +3,7 @@
 A small lightweight floating media widget for the Screenmate One. It sits over the Tesla media player and shows what's currently playing. Made for the Screenmate One; it runs on Android 8 or newer.
 
 <p align="center">
-  <img src="docs/screenshot.png" width="420" alt="MediaKaki over the Tesla media player, showing a Spotify song with its lyrics">
+  <img src="docs/screenshot.webp" width="420" alt="MediaKaki over the Tesla media player, showing a Spotify song with its lyrics">
 </p>
 
 - Supports media apps such as Spotify, YouTube Music and Apple Music. Choose which ones it shows.
