@@ -1,7 +1,6 @@
 # MediaKaki
 
-A floating media widget for the Screenmate One. In split screen it sits over the Tesla media player
-and shows what Android is playing.
+A small lightweight floating media widget for the Screenmate One. It sits over the Tesla media player and shows what's currently playing. Made for the Screenmate One; it runs on Android 8 or newer.
 
 <p align="center">
   <img src="docs/screenshot.png" width="420" alt="MediaKaki over the Tesla media player, showing a Spotify song with its lyrics">
@@ -39,14 +38,9 @@ radio or streaming.
    3. Tap **Allow restricted settings** and confirm.
 5. Go back to MediaKaki and grant the permissions it asks for.
 
-## Updates
+## OTA Updates
 
-MediaKaki asks GitHub once a day whether there is a newer release, and tells you with a silent
-notification, once for each version. You can also use **Check for updates** at the bottom of the app.
-Nothing is downloaded until you tap **Update**, and
-Android asks you to confirm the install. The first time, you also have to allow MediaKaki to install
-apps. MediaKaki opens again once it has updated. Apart from lyrics, when you turn them on, this is
-the only thing it uses the internet for.
+MediaKaki checks this GitHub repo once a day for release updates.
 
 ## Permissions
 
